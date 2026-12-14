@@ -1,0 +1,29 @@
+# Docuflow - repository root
+# backend/ and frontend/ have their own .gitignore for their own files.
+
+# Dependencies
+node_modules/
+
+# Secrets - never commit (backend/.env.example and frontend/.env.example list the keys)
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+build/
+
+# Logs and backups
+logs/
+*.log
+backups/
+*.bak
+*.zip
+*.gz
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

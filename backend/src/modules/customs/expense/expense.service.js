@@ -1,0 +1,232 @@
+import fs from 'node:fs';
+import { and, eq, sql } from 'drizzle-orm';
+import { db } from '../../../config/database.js';
+import { emailConfiguration } from '../../../db/schema/index.js';
+import { BadRequestError, ConflictError, NotFoundError } from '../../../core/http/index.js';
+import { RECORD_TYPES } from '../operation/operation.constants.js';
+import { physicalPathOf, removeStoredFiles, saveUpload } from '../operation/operation.files.js';
+
+// Expense Filling (old /ExpenseFile/ExpenseForm) on the old stored procedures. The approval e-mails are not sent.
+
+const execObjects = (query) => db.execute(query, 'objects');
+
+// India time as the old app wrote it: 'yyyy-mm-dd hh:mm:ss'
+const istNow = () => new Date(Date.now() + 330 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19);
+
+const text = (value) => {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  const trimmed = value == null ? '' : String(value).trim();
+  return trimmed || null;
+};
+const flag = (value) => value === true || value === 1 || value === '1';
+
+async function shipmentKeys(recordTypeKey, id) {
+  const [row] = await db
+    .select({ beNo: emailConfiguration.beOrSENo, beDate: emailConfiguration.beOrSEDate })
+    .from(emailConfiguration)
+    .where(
+      and(
+        eq(emailConfiguration.emailConfigurationId, id),
+        eq(emailConfiguration.recordType, RECORD_TYPES[recordTypeKey].recordType),
+      ),
+    );
+  if (!row) throw new NotFoundError('Shipment not found');
+  return row;
+}
+
+// which list a saved expense row is in (the old page's sections)
+function stageOf(row) {
+  if (String(row.status) === '2') return 'rejected';
+  if (String(row.status) === '1') return 'saved';
+  if (flag(row.isBilled)) return 'billed';
+  if (flag(row.isPayed)) return 'billPending';
+  return 'inAccount';
+}
+
+const toExpense = (row) => ({
+  id: row.Id,
+  charge: text(row.Charges),
+  chargeId: row.charge_id ?? null,
+  amount: text(row.Amount),
+  paymode: text(row.Paymode),
+  narration: text(row.Narration),
+  date: text(row.fileDate),
+  docketNo: text(row.Docket_No),
+  partyName: text(row.partyName),
+  type: text(row.Type),
+  hasFile: Boolean(physicalPathOf(row.filePath) || (text(row.filePath) && row.filePath !== '#')),
+  hasAccountFile: Boolean(text(row.accountReceipt) && row.accountReceipt !== '#'),
+  transactionNo: text(row.transID),
+  receiptNo: text(row.receiptNo),
+  billNo: text(row.BillNo),
+  approvedBy: text(row.approveBy),
+  accountPerson: text(row.accountPerson),
+  expenseBy: text(row.expenseByName),
+  fileName: text(row.fileName),
+  operationPerson: text(row.operationPerson),
+  needsDirector: row.isValid === false,
+  isApproved: flag(row.isApprove),
+  stage: stageOf(row),
+});
+
+export async function expenseFileOf(recordTypeKey, id) {
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+  const [[shipment], expenses, charges] = await Promise.all([
+    execObjects(sql`EXEC get_Email_Dtls @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}`),
+    execObjects(sql`EXEC getAllExpenses @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}`),
+    execObjects(sql`EXEC getChargesFromQuotationInExpense @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}`),
+  ]);
+  if (!shipment) throw new NotFoundError('Shipment details not found');
+
+  return {
+    shipment: {
+      id,
+      recordType: text(shipment.Record_Type),
+      beNo,
+      beDate,
+      beType: text(shipment.BE_Or_SE_Type),
+      jobId: text(shipment.Job_Id),
+      portCode: text(shipment.Port_Code),
+      partyName: text(shipment.ImporterExporter_Name),
+      mawbNo: text(shipment.MAWB_NO),
+      hawbNo: text(shipment.HAWB_No),
+      docketNo: text(shipment.Docket_No),
+      clientId: shipment.clientId ?? null,
+      clientName: text(shipment.clientName),
+      subClientId: shipment.subClientId ?? null,
+      cargoTypeId: shipment.cargoTypeId ?? null,
+      chargableWT: text(shipment.chargableWT),
+      containerType: text(shipment.containerType),
+      containerSize: text(shipment.containerSize),
+      nosOfContainer: text(shipment.nosOfContainer),
+      containerNo: text(shipment.containerNo),
+      clearanceType: text(shipment.clearanceType),
+      fileById: shipment.fileById ?? null,
+      assessableValue: text(shipment.TOT_ASS_Val),
+      dutyValue: text(shipment.Total_Duty),
+      additionalInfo: String(shipment.additionalInfo || '')
+        .split('^')
+        .map((part) => part.trim())
+        .filter(Boolean),
+      documents: ['customCopyPath', 'emailFirstCopy_Pdf', 'Email_Configuration_Pdf_Url', 'gatepass_url'].filter(
+        (column) => text(shipment[column]),
+      ),
+      isClosed: flag(shipment.isClose),
+      isExpenseFilled: flag(shipment.isExpenseFilled),
+    },
+    expenses: expenses.map(toExpense),
+    charges: charges
+      .filter((charge) => charge.status !== false)
+      .map((charge) => ({
+        id: charge.Charge_id,
+        name: charge.Charge_name,
+        label: [charge.Charge_name, charge.subChargeName, charge.subChargeNameHead]
+          .filter((part) => text(part))
+          .join(' -> '),
+        directToBill: flag(charge.will_Direct_Snd_Frm_Exp_To_Bill),
+        needsDirector: flag(charge.approveByDirector),
+      })),
+  };
+}
+
+/** Old saveToServer: receipt to ExpenseDocs, UpdateEmailContainerDetails, then SaveAllDoc. */
+export async function addExpense(recordTypeKey, id, line, file, userName) {
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+  const receipt = await fileOf(file);
+  const [charge] = await execObjects(sql`
+    SELECT Charge_id, Charge_name, approveByDirector, will_Direct_Snd_Frm_Exp_To_Bill
+    FROM Charges WHERE Charge_id = ${line.chargeId}`);
+  if (!charge) throw new BadRequestError('Unknown charge');
+
+  const now = istNow();
+  let row = { status: '1', isValid: line.directorApproval ? false : true, isPayed: false, isBilled: false };
+  let audit = {
+    updated: null,
+    sendToBillDt: null,
+    sendToAccountDt: null,
+    accountPerson: null,
+    accountReceipt: null,
+    updatedBy: null,
+  };
+  if (flag(charge.will_Direct_Snd_Frm_Exp_To_Bill)) {
+    row = { status: '0', isValid: true, isPayed: true, isBilled: false };
+    audit = {
+      ...audit,
+      updated: now,
+      sendToBillDt: now,
+      sendToAccountDt: now,
+      accountPerson: userName,
+      accountReceipt: receipt.storedPath,
+    };
+  } else if (flag(charge.approveByDirector)) {
+    row = { status: '0', isValid: false, isPayed: false, isBilled: false };
+    audit = { ...audit, updated: now, sendToAccountDt: now, updatedBy: userName };
+  }
+
+  await execObjects(sql`EXEC UpdateEmailContainerDetails
+    @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}, @chargableWT = ${line.chargableWT},
+    @containerType = ${line.containerType}, @containerSize = ${line.containerSize},
+    @nosOfContainer = ${line.nosOfContainer}, @containerNo = ${line.containerNo},
+    @clearanceType = ${line.clearanceType}, @Docket_No = ${line.docketNo}, @cargoTypeId = ${line.cargoTypeId},
+    @clientId = ${line.clientId}, @clientName = ${line.clientName}, @subClientId = ${line.subClientId},
+    @subClientName = ${line.subClientName}, @fileById = ${line.fileById}, @fileByName = ${line.fileByName}`);
+
+  await execObjects(sql`EXEC SaveAllDoc
+    @charge_id = ${charge.Charge_id}, @expenseById = ${line.expenseById ?? 0}, @partyName = ${line.clientName},
+    @Docket_No = ${line.docketNo}, @BE_or_SE_No = ${beNo}, @BE_or_SE_Date = ${beDate},
+    @Charges = ${charge.Charge_name}, @Narration = ${line.narration}, @Amount = ${line.amount},
+    @Type = ${'Expense'}, @Paymode = ${line.paymode}, @fileDate = ${line.date},
+    @fileName = ${receipt.name}, @filePath = ${receipt.storedPath}, @operationPerson = ${userName},
+    @idDocUploaded = ${true}, @isBilled = ${row.isBilled}, @isValid = ${row.isValid}, @status = ${row.status},
+    @Created = ${now}, @saveExpenseDt = ${now}, @isPayed = ${row.isPayed}, @sendToBillDt = ${audit.sendToBillDt},
+    @accountPerson = ${audit.accountPerson}, @accountReceipt = ${audit.accountReceipt}, @updated = ${audit.updated},
+    @sendToAccountDt = ${audit.sendToAccountDt}, @updatedBy = ${audit.updatedBy}`);
+
+  return { stage: row.status === '1' ? 'saved' : row.isPayed ? 'billPending' : 'inAccount' };
+}
+
+async function fileOf(file) {
+  if (!file) return { name: '', storedPath: '#' };
+  // the old name: <stamp>_<name> with special characters made "_"
+  const cleaned = file.originalname.replace(/[*'",&#^@/?%$!~():\\+-]/g, '_');
+  const stamp = new Date(Date.now() + 330 * 60 * 1000).toISOString().replace(/\D/g, '').slice(0, 17);
+  return saveUpload('ExpenseDocs', file, `${stamp}_${cleaned}`);
+}
+
+export async function deleteExpense(recordTypeKey, id, expenseId) {
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+  const [row] = await execObjects(sql`
+    SELECT status, filePath FROM ExpenseDetails WHERE Id = ${expenseId} AND BE_or_SE_No = ${beNo} AND BE_or_SE_Date = ${beDate}`);
+  if (!row) throw new NotFoundError('Expense line not found');
+  if (String(row.status) !== '1') throw new ConflictError('This line is already sent on and cannot be deleted here');
+  await execObjects(sql`EXEC delete_Saved_Expense_Row_By_Id @expenseId = ${expenseId}`);
+  await removeStoredFiles([row.filePath]);
+}
+
+export async function sendForApproval(recordTypeKey, id, docketNo, userName) {
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+  if (!docketNo) throw new BadRequestError('Fill the docket no first');
+  const now = istNow();
+  await execObjects(sql`EXEC sentTO_Approval_and_Account
+    @BE_or_SE_No = ${beNo}, @BE_or_SE_Date = ${beDate}, @Docket_No = ${docketNo}, @operationPerson = ${userName},
+    @updated = ${now}, @sendToAccountDt = ${now}, @updatedBy = ${userName}, @status = ${'0'}`);
+}
+
+export async function setClosed(recordTypeKey, id, closed) {
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+  if (closed) await execObjects(sql`EXEC CloseShipment @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}`);
+  else await execObjects(sql`EXEC fileOpenForExpense @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}`);
+}
+
+/** which: 'receipt' (the operation's receipt) or 'account' (the file accounts attached) */
+export async function expenseReceiptOf(recordTypeKey, id, expenseId, which) {
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+  const [row] = await execObjects(sql`
+    SELECT filePath, accountReceipt FROM ExpenseDetails
+    WHERE Id = ${expenseId} AND BE_or_SE_No = ${beNo} AND BE_or_SE_Date = ${beDate}`);
+  const fullPath = physicalPathOf(which === 'account' ? row?.accountReceipt : row?.filePath);
+  if (!fullPath || !fs.existsSync(fullPath)) {
+    throw new NotFoundError('The receipt is not on this server (documents are kept on the office server).');
+  }
+  return fullPath;
+}

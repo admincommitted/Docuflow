@@ -1,0 +1,107 @@
+import axiosInstance from '@/utils/axiosInstance'
+
+/** Shipments of one list: recordType 'import' | 'export', params { mode, from, to, shipmentType, boeType, search, paramField } */
+export async function fetchShipments(recordType, params) {
+  const { data } = await axiosInstance.get(`/operations/${recordType}`, { params })
+  return data.data
+}
+
+export async function fetchDocument(recordType, id, kind) {
+  const { data } = await axiosInstance.get(`/operations/${recordType}/${id}/documents/${kind}`, {
+    responseType: 'blob',
+  })
+  return data
+}
+
+export async function fetchSupportingZip(recordType, id) {
+  const response = await axiosInstance.get(`/operations/${recordType}/${id}/supporting-docs`, { responseType: 'blob' })
+  const disposition = response.headers['content-disposition'] || ''
+  const fileName = /filename="?([^";]+)"?/i.exec(disposition)?.[1] || `shipment_${id}_documents.zip`
+  return { blob: response.data, fileName }
+}
+
+// ---- row actions ----
+const rowUrl = (recordType, id) => `/operations/${recordType}/${id}`
+
+export async function fetchConversation(recordType, id) {
+  const { data } = await axiosInstance.get(`${rowUrl(recordType, id)}/conversation`)
+  return data.data
+}
+
+export async function saveDetails(recordType, id, details) {
+  const { data } = await axiosInstance.put(`${rowUrl(recordType, id)}/details`, details)
+  return data
+}
+
+export async function fetchStatus(recordType, id) {
+  const { data } = await axiosInstance.get(`${rowUrl(recordType, id)}/status`)
+  return data.data
+}
+
+export async function saveStatus(recordType, id, status) {
+  const { data } = await axiosInstance.put(`${rowUrl(recordType, id)}/status`, status)
+  return data
+}
+
+const filesForm = (files) => {
+  const form = new FormData()
+  for (const file of files) form.append('files', file)
+  return form
+}
+
+export async function uploadSupportingDocs(recordType, id, files) {
+  const { data } = await axiosInstance.post(`${rowUrl(recordType, id)}/supporting-docs`, filesForm(files))
+  return data.data
+}
+
+export async function uploadDocket(recordType, id, files) {
+  const { data } = await axiosInstance.post(`${rowUrl(recordType, id)}/docket`, filesForm(files))
+  return data.data
+}
+
+export async function deleteShipment(recordType, id) {
+  await axiosInstance.delete(rowUrl(recordType, id))
+}
+
+export async function fetchAirline(mawb) {
+  const { data } = await axiosInstance.get('/operations/airline', { params: { mawb } })
+  return data.data.airline
+}
+
+export async function fetchBarcodeLabels(recordType, id, label) {
+  const { data } = await axiosInstance.post(`${rowUrl(recordType, id)}/barcode`, label, { responseType: 'blob' })
+  return data
+}
+
+// ---- manual entry, Excel upload, challan ----
+
+export async function fetchClientAddresses(clientId) {
+  const { data } = await axiosInstance.get('/operations/client-addresses', { params: { clientId } })
+  return data.data
+}
+
+/** fields: the manual form values, file: the BOE / SB PDF */
+export async function addManualShipment(recordType, fields, file) {
+  const form = new FormData()
+  for (const [name, value] of Object.entries(fields)) if (value !== '' && value != null) form.append(name, value)
+  form.append('file', file)
+  const { data } = await axiosInstance.post(`/operations/${recordType}/manual`, form)
+  return data
+}
+
+export async function uploadShipmentsExcel(recordType, file) {
+  const form = new FormData()
+  form.append('file', file)
+  const { data } = await axiosInstance.post(`/operations/${recordType}/manual/excel`, form)
+  return data.data
+}
+
+export async function fetchExcelTemplate() {
+  const { data } = await axiosInstance.get('/operations/excel-template', { responseType: 'blob' })
+  return data
+}
+
+export async function fetchChallan(recordType, id) {
+  const { data } = await axiosInstance.get(`${rowUrl(recordType, id)}/challan`, { responseType: 'blob' })
+  return data
+}

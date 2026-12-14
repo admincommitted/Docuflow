@@ -1,0 +1,47 @@
+import { z } from 'zod';
+import { id, isoDate, jsonOf, optionalId, text } from '../../../core/validation/index.js';
+
+const decimal = /^\d+(\.\d{1,2})?$/;
+
+export const fileParams = z.object({ recordType: z.enum(['import', 'export']), id });
+export const lineParams = fileParams.extend({ expenseId: id });
+export const receiptQuery = z.object({ which: z.enum(['receipt', 'account']).default('receipt') });
+
+const expenseLine = z.object({
+  chargeId: z.coerce.number().int().positive({ message: 'Pick the charge' }),
+  amount: z.string().trim().regex(decimal, 'Amount must be a number (up to 2 decimals)'),
+  paymode: z.enum(['Receipted', 'Non-Receipted']),
+  date: isoDate,
+  narration: z.string().trim().max(1000).default('N/A'),
+  directorApproval: z.boolean().default(false),
+  expenseById: optionalId,
+  docketNo: text(100),
+  cargoTypeId: optionalId,
+  clientId: optionalId,
+  clientName: text(500),
+  subClientId: optionalId,
+  subClientName: text(500),
+  chargableWT: z
+    .string()
+    .trim()
+    .regex(/^(\d+(\.\d{1,2})?)?$/, 'Chargeable weight must be a number (up to 2 decimals)')
+    .nullish()
+    .transform((value) => value || null),
+  containerType: z
+    .enum(['LCL', 'FCL', ''])
+    .nullish()
+    .transform((value) => value || null),
+  containerSize: z
+    .enum(['20', '40', ''])
+    .nullish()
+    .transform((value) => value || null),
+  nosOfContainer: text(20),
+  containerNo: text(1000),
+  clearanceType: text(50),
+  fileById: optionalId,
+  fileByName: text(500),
+});
+
+/** multipart: field "line" holds the expense line as JSON, "file" the receipt */
+export const addLineBody = z.object({ line: jsonOf(expenseLine) });
+export const approvalBody = z.object({ docketNo: text(100) });

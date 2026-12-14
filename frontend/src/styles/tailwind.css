@@ -1,0 +1,614 @@
+/* ============================================================================================================
+   Tailwind v4 + shadcn/ui (src/components/ui, copied from EagleView so both apps look and work the same).
+   - Prefix "tw:" (tw:flex, tw:bg-primary ...), as in EagleView, so the copied components need no change.
+   - Colours: shadcn's tokens below; the values after the comma are the blue default theme.
+   ============================================================================================================ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme) prefix(tw);
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css" layer(utilities) important;
+@import "tw-animate-css";
+
+@source "../";
+
+/* dark: classes apply under <html data-theme="dark">; dark backgrounds also come in through the theme variables
+   themselves (Settings > App settings), so most components need no dark: classes */
+@custom-variant dark (&:is([data-theme="dark"] *));
+
+:root {
+  /* the EagleView blue theme (Settings > Theme may change --theme-base and the --bg / --text values) */
+  --theme: var(--theme-base, #0369a1);
+
+  --background: var(--bg-input, #ffffff);
+  --foreground: var(--text-main, #0f172a);
+  --card: var(--bg-input, #ffffff);
+  --card-foreground: var(--text-main, #0f172a);
+  --popover: var(--bg-input, #ffffff);
+  --popover-foreground: var(--text-main, #0f172a);
+
+  --primary: var(--theme);                                                        /* filled buttons, open tab, focus */
+  --primary-foreground: #ffffff;
+  --secondary: color-mix(in srgb, var(--theme) 7%, var(--bg-input, #ffffff));     /* soft tinted buttons / tabs */
+  --secondary-foreground: var(--lg-head, #0b4f7a);
+  --muted: color-mix(in srgb, var(--theme) 4%, var(--bg-input, #ffffff));
+  --muted-foreground: var(--text-muted, #333333);
+  --accent: color-mix(in srgb, var(--theme) 11%, var(--bg-input, #ffffff));       /* hover rows / menu items */
+  --accent-foreground: var(--lg-head, #0b4f7a);
+  --destructive: #c62828;
+  --destructive-foreground: #ffffff;
+  --success: #15803d;
+  --warning: #b45309;
+  --info: #3b82f6;
+
+  --border: var(--lg-line, #9cc9e4);              /* section lines, popup borders */
+  --input: color-mix(in srgb, var(--theme) 22%, #b3bfcc);          /* box borders: light, the hover / focus colour shows the box */
+  --input-hover: color-mix(in srgb, var(--theme) 55%, #8494a6);
+  --ring: var(--primary-color-start, #3b82f6);    /* focus ring */
+  --primary-dark: color-mix(in srgb, var(--theme) 85%, #000000);  /* filled button on hover */
+  --primary-from: var(--primary-color-start, var(--theme));       /* the two ends of the theme gradient */
+  --primary-to: var(--theme);
+  --head: var(--lg-head, #0b4f7a);                /* section headings */
+  --required: var(--lg-req, #a32020);             /* label of a mandatory field */
+  --required-line: var(--lg-req-line, #e08a8a);   /* border of a mandatory box */
+  --page: var(--lg-page, #e6f1f8);                /* tinted strips (button bars, totals) */
+  /* the title bar of a Section card (components/ui/section.jsx) */
+  --section-head-bg: color-mix(in srgb, var(--theme) 9%, var(--bg-input, #ffffff));
+  --section-title: color-mix(in srgb, var(--theme) 78%, #0b1f33);
+
+  --radius: 10px;
+}
+[data-theme="dark"] {
+  --section-head-bg: #141416;
+  --section-title: #f5f5f5;
+  --input: #5a5a60;              /* box borders: clearly visible on black */
+  --input-hover: #8a8a90;
+  --border: var(--surface-border, #222225);
+  --muted: #141416;
+  --secondary: #18181b;
+  --accent: #1c1c1f;
+  --page: #141416;
+  color-scheme: dark;
+}
+
+/* Docuflow shell: sidebar and card surfaces follow the colour theme and dark / light */
+:root {
+  --sidebar-bg: #ffffff;
+  --sidebar-text: #1f2937;
+  --sidebar-border: #d5d9e0;               /* a bit darker than --border so the sidebar edge shows */
+  --field-bg: #f3f4f6;                     /* filled look of inputs / selects */
+  --card-shadow: none;                     /* flat ERP look: borders only, no shadows */
+  --primary-shadow: none;
+  /* strip headings and table headers: a light tint of the theme colour */
+  --strip-bg: color-mix(in srgb, var(--theme) 8%, #ffffff);
+  --strip-border: color-mix(in srgb, var(--theme) 22%, #e5e7eb);
+  --strip-title: color-mix(in srgb, var(--theme) 80%, #0b1f33);
+  --table-head-bg: color-mix(in srgb, var(--theme) 10%, #ffffff);
+  --table-head-text: color-mix(in srgb, var(--theme) 75%, #0b1f33);
+  --table-line: #dcdfe5;                   /* row and column lines, a little darker than --border */
+}
+[data-theme="dark"] {
+  --strip-bg: color-mix(in srgb, var(--theme) 14%, #000000);
+  --strip-border: color-mix(in srgb, var(--theme) 30%, #1c1c1f);
+  --strip-title: color-mix(in srgb, var(--theme) 35%, #f5f5f5);
+  --table-head-bg: color-mix(in srgb, var(--theme) 16%, #000000);
+  --table-head-text: color-mix(in srgb, var(--theme) 30%, #f5f5f5);
+  --table-line: #2c2c31;
+  --sidebar-bg: #0a0a0b;
+  --sidebar-text: #e4e4e7;
+  --sidebar-border: #2c2c31;
+  --field-bg: #141416;
+  --card-shadow: none;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-border: var(--border);
+  --color-strip: var(--strip-bg);
+  --color-strip-border: var(--strip-border);
+  --color-strip-title: var(--strip-title);
+  --color-table-head: var(--table-head-bg);
+  --color-table-head-text: var(--table-head-text);
+  --color-table-line: var(--table-line);
+  --color-input: var(--input);
+  --color-input-hover: var(--input-hover);
+  --color-primary-dark: var(--primary-dark);
+  --color-primary-from: var(--primary-from);
+  --color-primary-to: var(--primary-to);
+  --color-ring: var(--ring);
+  --color-head: var(--head);
+  --color-required: var(--required);
+  --color-required-line: var(--required-line);
+  --color-page: var(--page);
+
+  --radius-sm: 4px;                     /* menu items, chips */
+  --radius-md: 5px;
+  --radius-lg: 6px;                     /* inputs, buttons, tabs */
+  --radius-xl: 6px;
+  --radius-2xl: 8px;                    /* dropdowns, popovers */
+  --radius-3xl: 8px;                    /* cards */
+
+  /* the entry screens' sizes: 12px text, 11px buttons */
+  --text-entry: 12px;
+  --text-entry--line-height: 16px;
+  --text-btn: 12px;
+  --text-btn--line-height: 16px;
+  --color-field: var(--field-bg);
+}
+
+@theme {
+  /* the Live Alerts ticker: the text runs in from the right edge; --ticker-duration follows the text length */
+  --animate-ticker: ticker var(--ticker-duration, 30s) linear infinite;
+
+  @keyframes ticker {
+    from { transform: translateX(100vw); }
+    to { transform: translateX(-100%); }
+  }
+
+  /* a screen that opens rises in softly ("backwards": no transform is left behind, so position: fixed inside still
+     follows the window) */
+  --animate-screen-in: screen-in 0.22s ease-out backwards;
+
+  @keyframes screen-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  --shadow-soft: none;
+  --shadow-lift: none;
+  --shadow-popup: none;
+}
+
+/* A popup, dropdown, select list or drawer that closes stays at the last (invisible) frame of its exit animation until
+   it is removed - without this it showed at full size for a frame after closing (the "close, open, close" flicker).
+   Same layer as the utilities and one attribute more, so it wins over animate-out's own animation shorthand. */
+@layer utilities {
+  [data-slot][data-state="closed"][class*="animate-out"] {
+    animation-fill-mode: forwards !important;
+  }
+}
+
+/* Floating labels (components/ui/field.jsx, FLOATING_LABELS): the label rests inside the box like a placeholder and
+   moves up onto its top border when the box has focus or a value. "Filled" is read from the box itself, so it also
+   works for the uncontrolled boxes of the entry screens: a typed box by :placeholder-shown, a select by Radix's
+   data-placeholder, the search / multi selects by data-filled. */
+@layer utilities {
+  /* the colour inside the box, which the floated label's lower half takes so the border line is hidden behind it */
+  .float-field { --float-label-fill: var(--background); }
+  .float-field:has(> input:first-child:read-only:not([type="hidden"]), > :first-child input:read-only:not([type="hidden"])) {
+    --float-label-fill: var(--secondary);
+  }
+
+  /* a box with its label on the border is 4px taller than the plain 22px box, so the value has room under the label
+     (the boxes beside it in the same Field - a code, a rate - get the same height) */
+  .float-row :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), [data-slot="select-trigger"]) {
+    height: 26px !important;
+  }
+  .float-row button[role="combobox"] { min-height: 26px !important; }
+
+  .float-field > .float-label {
+    position: absolute !important;
+    left: 7px;
+    top: 50%;
+    z-index: 1;
+    max-width: calc(100% - 22px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 4px !important;
+    margin: 0 !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 16px !important;
+    color: var(--muted-foreground) !important;
+    background: transparent;
+    pointer-events: none;
+    transform: translateY(-50%);
+    transition: top 0.16s ease-out, font-size 0.16s ease-out, color 0.16s ease-out, background-color 0.16s;
+  }
+  .float-field-icon > .float-label { left: 22px; }
+  .float-field-area > .float-label { top: 10px; }
+  /* a Textarea inside a screen's own wrapper (FWBTextArea): the resting label also sits at the top; :where keeps this
+     weaker than the floated-label rules below */
+  .float-field:where(:has(> :first-child > textarea)) > .float-label { top: 10px; }
+  .float-field > .float-label[data-required="true"] { color: var(--required) !important; }
+
+  .float-field:focus-within > .float-label,
+  .float-field:has(> input:first-child:not([type="hidden"]):not(:placeholder-shown)) > .float-label,
+  .float-field:has(> :first-child :is(input:not([type="hidden"]), textarea):not(:placeholder-shown)) > .float-label,
+  .float-field:has(> textarea:first-child:not(:placeholder-shown)) > .float-label,
+  .float-field:has(> [data-slot="select-trigger"]:first-child:not([data-placeholder])) > .float-label,
+  .float-field:has(> [data-filled="true"]:first-child) > .float-label {
+    /* 2px above the border middle: the letters sit on the line and keep clear of the value typed in the box */
+    top: -2px;
+    left: 5px;
+    /* on the border nothing sits at the right end of the box, so a long label gets almost the whole width */
+    max-width: calc(100% - 10px);
+    font-size: 10px !important;
+    font-weight: 600 !important;
+    line-height: 13px !important;
+    font-style: normal !important;
+    /* the lower half covers the box border (from 1px above the middle, so at 125% / 150% display scale the rounded
+       border line is still under it), the upper half shows the panel behind */
+    background: linear-gradient(to bottom, transparent calc(50% - 1px), var(--float-label-fill) calc(50% - 1px));
+  }
+  .float-field:focus-within > .float-label { color: var(--primary) !important; }
+
+  /* while the label rests inside, the box's own placeholder ("CODE", "DD-MM-YYYY", "SELECT") is hidden; it shows on focus */
+  .float-field:not(:focus-within) :is(input, textarea)::placeholder { color: transparent !important; }
+  .float-field:not(:focus-within) [data-slot="select-trigger"][data-placeholder] [data-slot="select-value"],
+  .float-field:not(:focus-within) [data-float-placeholder] { color: transparent !important; }
+}
+
+/* Tables on a phone (components/ui/table.jsx): every row is a card, every cell a line with the column name on the left
+   (data-label, put in from the header) and the value on the right, a thin line between the lines. Cells hidden with
+   tw:hidden stay hidden; a cell spanning columns (a "No rows" line, a group heading) runs across the card. */
+@layer utilities {
+  @media screen and (max-width: 767.98px) {
+    [data-slot="table"][data-cards] { display: block !important; border: 0 !important; }
+    [data-slot="table"][data-cards] > thead { display: none !important; }
+    [data-slot="table"][data-cards] > tbody,
+    [data-slot="table"][data-cards] > tfoot {
+      display: flex !important;
+      flex-direction: column;
+      gap: 6px;
+      padding: 1px;
+      background: transparent !important;
+    }
+    [data-slot="table"][data-cards] > tfoot { margin-top: 8px; }
+    [data-slot="table"][data-cards] > * > tr:not([class~="tw:hidden"]) {
+      display: flex !important;
+      flex-wrap: wrap;
+      overflow: hidden;
+      border: 1px solid var(--border) !important;
+      border-radius: var(--radius-lg);
+      box-shadow: none;
+    }
+    :where([data-slot="table"][data-cards] > * > tr) { background-color: var(--background); }
+    [data-slot="table"][data-cards] > * > tr[data-state="selected"] {
+      border-color: var(--primary) !important;
+      box-shadow: 0 0 0 1px var(--primary);
+    }
+    [data-slot="table"][data-cards] > * > tr > td:not([class~="tw:hidden"]) {
+      display: flex !important;
+      flex: 1 1 100%;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: auto !important;
+      min-width: 0 !important;
+      max-width: none !important;
+      min-height: 22px;
+      height: auto !important;
+      padding: 2px 8px !important;
+      line-height: 15px;
+      border: 0 !important;
+      border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent) !important;
+      text-align: right !important;
+      white-space: normal !important;
+      overflow-wrap: anywhere;
+      position: static !important;
+    }
+    [data-slot="table"][data-cards] > * > tr > td:last-child { border-bottom: 0 !important; }
+    [data-slot="table"][data-cards] > * > tr > td[data-empty] { display: none !important; }
+    [data-slot="table"][data-cards] > * > tr > td[data-label]:not([data-label=""])::before {
+      content: attr(data-label);
+      flex: 0 0 auto;
+      max-width: 45%;
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 13px;
+      text-align: left;
+      color: var(--muted-foreground);
+    }
+    [data-slot="table"][data-cards] > * > tr > td[data-label=""] { justify-content: flex-end; }
+    [data-slot="table"][data-cards] > * > tr > td[data-wide] { justify-content: center; text-align: center !important; }
+    [data-slot="table"][data-cards] > * > tr > td > * { min-width: 0; }
+
+    /* the button cells (Edit, Delete, tick ...) sit side by side on one tinted line; the last of them fills the line */
+    [data-slot="table"][data-cards] > * > tr > td[data-action]:not([class~="tw:hidden"]) {
+      flex: 0 0 auto;
+      justify-content: flex-start;
+      gap: 2px;
+      min-height: 24px;
+      padding: 1px 4px !important;
+      background: var(--muted);
+    }
+    [data-slot="table"][data-cards] > * > tr > td[data-action][data-label]:not([data-label=""])::before { display: none; }
+    [data-slot="table"][data-cards] > * > tr > td[data-action]:is(:last-child, :has(+ td:not([data-action]))) { flex-grow: 1; }
+  }
+}
+
+/* slim rounded scrollbars in the theme colour */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--theme) 35%, #cbd5e1) transparent;
+}
+
+/* the login page keeps moving on purpose (pages/Login): it is only a picture, there is nothing to read in it */
+@media (prefers-reduced-motion: reduce) {
+  :not(.login-page, .login-page *),
+  :not(.login-page *)::before,
+  :not(.login-page *)::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* Field grid of the entry / master screens (components/ui/field-grid.jsx). The grid sizes itself from its OWN width,
+   not the window's: every box is at least --field-min (220px) wide, at most --field-cols boxes per line (5, or 3 / 2 for a part
+   that sits beside another part), all equal. So a full-width screen gets 5 per line, a form beside a list 4, a popup 2-3,
+   a phone 1. The grid is also a size container, so a box that takes 2-4 columns (field-span-N) only does so when the
+   grid really has that many columns - else it takes the whole line. !important: the Tailwind utilities of this app
+   are !important, and a Section body's own tw:flex / tw:gap must not win over the grid. */
+@layer utilities {
+  .field-grid {
+    --field-min: 280px;
+    --field-gap: 14px;
+    --field-cols: 5;
+    /* the label column of every box (see .field-row): cqw is the grid's own width, so all boxes of the grid get the
+       same label width and the labels / boxes line up down the screen */
+    --field-label-w: clamp(90px, 9.5cqw, 150px);
+    container-type: inline-size;
+    display: grid !important;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--field-min), calc((100% - (var(--field-cols) - 1) * var(--field-gap)) / var(--field-cols)))), 1fr)) !important;
+    column-gap: var(--field-gap) !important;
+    row-gap: 8px !important;
+    align-items: start !important;
+  }
+  /* a box of the grid fills its cell: a width a screen gave it for a flex line (tw:w-[76px], tw:min-w-[135px]) does not apply */
+  .field-grid > [data-slot="field"] { width: auto !important; min-width: 0 !important; max-width: none !important; }
+  /* a screen's own tw:col-span-N on a cell would force N columns onto a grid that has fewer: such a cell takes the whole line */
+  .field-grid > :is([class*="col-span-2"], [class*="col-span-3"], [class*="col-span-4"], [class*="col-span-5"], [class*="col-span-6"], [class*="col-span-full"]) { grid-column: 1 / -1 !important; }
+  .field-grid-3 { --field-cols: 3; --field-label-w: clamp(84px, 13cqw, 140px); }
+  .field-grid-2 { --field-cols: 2; --field-label-w: clamp(84px, 20cqw, 140px); }
+
+  /* N columns need N * 280px + (N - 1) * 14px of grid width */
+  .field-span-2, .field-span-3, .field-span-4, .field-span-full { grid-column: 1 / -1 !important; }
+  @container (min-width: 574px) { .field-span-2 { grid-column: span 2 !important; } }
+  @container (min-width: 868px) { .field-span-3 { grid-column: span 3 !important; } }
+  @container (min-width: 1162px) { .field-span-4 { grid-column: span 4 !important; } }
+
+  /* side-by-side parts: only on a line of 5 columns (5 * 280 + 4 * 14 = 1456px), else each part takes the whole line */
+  .field-part-3, .field-part-2 { grid-column: 1 / -1 !important; min-width: 0; }
+  @container (min-width: 1456px) {
+    .field-part-3 { grid-column: span 3 !important; }
+    .field-part-2 { grid-column: span 2 !important; }
+  }
+}
+
+/* Compact entry screens (.compact-fields on the screen, e.g. Job / Export Entry): 4 label + box columns per line on
+   desktop, and a short box (Y/N, code, PIN) takes half a column (Field half -> 4 to 6 items per line cleanly). The grid
+   uses 24 tracks (6 per col, 3 per half) with generous gap between items and tight label-to-input proximity inside each
+   item; nested .field-grid-2 / .field-grid-3 keep their own column counts inside side-by-side parts. */
+@layer utilities {
+  .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) {
+    --field-gap: 20px;
+    --field-label-w: auto;
+    grid-template-columns: repeat(24, minmax(0, 1fr)) !important;
+    row-gap: 7px !important;
+  }
+  /* a plain text / Y-N box has no arrow at its right end, so its resting label may use more of a narrow box */
+  .compact-fields .float-field:has(> input:first-child) > .float-label { max-width: calc(100% - 12px); }
+  .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > * { grid-column: span 24 !important; }
+  .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > .field-half { grid-column: span 12 !important; }
+  .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > :is(.field-span-2, .field-span-3, .field-span-4, .field-span-full, .field-part-3, .field-part-2) { grid-column: 1 / -1 !important; }
+
+  @container (min-width: 520px) {
+    .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > * { grid-column: span 12 !important; }
+    .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > .field-half { grid-column: span 6 !important; }
+  }
+  @container (min-width: 820px) {
+    .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > * { grid-column: span 8 !important; }
+    .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > .field-half { grid-column: span 4 !important; }
+    .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > .field-span-2 { grid-column: span 16 !important; }
+  }
+  @container (min-width: 1060px) {
+    .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > * { grid-column: span 6 !important; }
+    .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > .field-half { grid-column: span 3 !important; }
+    .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > .field-span-2 { grid-column: span 12 !important; }
+    .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > .field-span-3 { grid-column: span 18 !important; }
+    .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > .field-part-3 { grid-column: span 14 !important; }
+    .compact-fields .field-grid:not(.field-grid-2):not(.field-grid-3) > .field-part-2 { grid-column: span 10 !important; }
+  }
+
+  /* Side-by-side 3-col and 2-col subgrids inside .field-part-3 / .field-part-2 */
+  .compact-fields .field-grid.field-grid-3 {
+    --field-gap: 16px;
+    --field-label-w: auto;
+    grid-template-columns: repeat(18, minmax(0, 1fr)) !important;
+    row-gap: 7px !important;
+  }
+  .compact-fields .field-grid.field-grid-3 > * { grid-column: span 18 !important; }
+  .compact-fields .field-grid.field-grid-3 > .field-half { grid-column: span 9 !important; }
+  .compact-fields .field-grid.field-grid-3 > :is(.field-span-2, .field-span-3, .field-span-full) { grid-column: 1 / -1 !important; }
+  @container (min-width: 360px) {
+    .compact-fields .field-grid.field-grid-3 > * { grid-column: span 9 !important; }
+    .compact-fields .field-grid.field-grid-3 > .field-half { grid-column: span 4 !important; }
+  }
+  @container (min-width: 560px) {
+    .compact-fields .field-grid.field-grid-3 > * { grid-column: span 6 !important; }
+    .compact-fields .field-grid.field-grid-3 > .field-half { grid-column: span 3 !important; }
+    .compact-fields .field-grid.field-grid-3 > .field-span-2 { grid-column: span 12 !important; }
+  }
+
+  .compact-fields .field-grid.field-grid-2 {
+    --field-gap: 16px;
+    --field-label-w: auto;
+    grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+    row-gap: 7px !important;
+  }
+  .compact-fields .field-grid.field-grid-2 > * { grid-column: span 12 !important; }
+  .compact-fields .field-grid.field-grid-2 > .field-half { grid-column: span 6 !important; }
+  .compact-fields .field-grid.field-grid-2 > :is(.field-span-2, .field-span-full) { grid-column: 1 / -1 !important; }
+  @container (min-width: 360px) {
+    .compact-fields .field-grid.field-grid-2 > * { grid-column: span 6 !important; }
+    .compact-fields .field-grid.field-grid-2 > .field-half { grid-column: span 3 !important; }
+  }
+}
+
+/* A box with its label beside it (Field, components/ui/field.jsx): the label in a column of --field-label-w (set by the
+   FieldGrid around it; a Field outside a grid sizes the label to its text), the box(es) in the rest. A long label
+   wraps onto a second line instead of being cut. On a phone the label sits above the box. The boxes of a form are
+   26px high with 13px letters (tables, toolbars and filters keep their own smaller boxes). */
+@layer utilities {
+  .field-row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+    align-items: center;
+  }
+  @media (min-width: 768px) {
+    .field-row {
+      grid-template-columns: var(--field-label-w, clamp(64px, 36%, 130px)) minmax(0, 1fr);
+      column-gap: 8px;
+    }
+    .compact-fields .field-row {
+      column-gap: 6px;
+    }
+    /* Keep label snugly beside its own input (6px) while inter-item gap (--field-gap: 20px) cleanly separates fields */
+    .compact-fields .field-grid > .field-row {
+      grid-template-columns: fit-content(128px) minmax(56px, 1fr);
+    }
+    .compact-fields .field-grid > .field-half.field-row {
+      grid-template-columns: fit-content(94px) minmax(44px, 1fr);
+    }
+  }
+  /* block, not flex: the red * of a mandatory field follows the last word of a label that wraps */
+  .field-row > .field-label {
+    display: block !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    font-size: 13px !important;
+    line-height: 15px !important;
+    color: var(--foreground) !important;
+  }
+  .field-row :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), [data-slot="select-trigger"]) {
+    height: 26px !important;
+    font-size: 13px !important;
+  }
+  .field-row :is(textarea, button[role="combobox"]) { font-size: 13px !important; }
+  .field-row button[role="combobox"] { min-height: 26px !important; }
+  /* a button cell / tick on a line of boxes was pushed down 8px (tw:pt-2) to sit level with a label on the box border;
+     with the label beside the box it sits level without that space */
+  .field-grid > [class~="tw:pt-2"],
+  [data-slot="field"] ~ [class~="tw:pt-2"] { padding-top: 0 !important; }
+
+}
+
+/* The master screens (Masters menu): at most 4 boxes per line, also on a big screen - the form sits beside the record
+   list. Side-by-side parts there take the whole line (a line of 4 has no room for 3 + 2). */
+@layer utilities {
+  .master-screens .field-grid { --field-cols: 4; }
+  .master-screens .field-part-3, .master-screens .field-part-2 { grid-column: 1 / -1 !important; }
+}
+
+/* Plain entry screen (.plain-entry on the screen, e.g. Export Entry): white cards on the normal page grey like the
+   other pages, black box borders and black section headings - no theme tint. The theme colour stays on the filled
+   buttons, the open tab and the focus ring. A mandatory box keeps its red line. */
+.plain-entry {
+  --lg-page: var(--bg-main, #f4f7f9);
+  --lg-panel: var(--bg-main, #f4f7f9);
+  --page: #ffffff;
+  --lg-line: #d4d4d8;
+  --border: #d4d4d8;
+  --lg-box-line: #3f3f46;
+  --input: #3f3f46;
+  --input-hover: #000000;
+  --lg-head: #111111;
+  --head: #111111;
+  --secondary-foreground: #111111;
+  --accent-foreground: #111111;
+}
+
+/* One look for every box in the whole application (light theme), the same as the entry screens: the same dark box
+   border (black on hover) and the same letters - Inter, no extra letter spacing, no typewriter (mono) font. A
+   mandatory box keeps its red line; dark theme keeps its own colours. */
+:root:not([data-theme="dark"]) {
+  --input: #a3a3a3;              /* box borders: visible at a glance on white */
+  --input-hover: #404040;
+  --lg-box-line: #a3a3a3;
+  --muted: #f4f5f7;
+  --secondary: #f3f4f6;
+  --accent: color-mix(in srgb, var(--theme) 7%, #ffffff);
+  --accent-foreground: var(--theme);
+}
+/* in the base layer: an important rule of an earlier layer wins over the (important) tw: utilities, so a box's own
+   tw:font-mono / tw:tracking-wider / tw:font-bold cannot change its letters (the typed value is plain, as on Import) */
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    margin: 0;
+    font-family: var(--app-font, 'Inter', system-ui, sans-serif);
+    font-size: 13px;
+    color: var(--foreground);
+    background: var(--bg-main, #f4f7f9);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select,
+  [data-slot="select-trigger"],
+  button[role="combobox"] {
+    font-family: var(--app-font, 'Inter', system-ui, sans-serif) !important;
+    letter-spacing: normal !important;
+    font-weight: 400 !important;
+  }
+}
+
+/* toasts (components/ui/notify.jsx): the icon pops in and its lines draw themselves, the bar at the bottom shows the
+   time left and stops while the mouse is over the toasts */
+@keyframes toast-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  60% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); }
+}
+@keyframes toast-draw { to { stroke-dashoffset: 0; } }
+@keyframes toast-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.toast-pop { animation: toast-pop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.toast-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: toast-draw 0.35s ease-out 0.2s forwards; }
+.toast-draw-late { animation-delay: 0.4s; }
+.toast-progress { animation-name: toast-progress; animation-timing-function: linear; animation-fill-mode: forwards; }
+[data-sonner-toaster]:hover .toast-progress { animation-play-state: paused; }
+
+/* sonner moves a toast up / down (--y); here it comes in from the right edge of the screen (--x) and, when it closes,
+   slides back out to the right while keeping its place in the stack. Sonner unmounts a closed toast after 200ms, so
+   the way out takes 200ms. A toast being swiped keeps sonner's own drag transform. */
+[data-sonner-toaster] [data-sonner-toast] { --x: translateX(calc(100% + 32px)); }
+[data-sonner-toaster] [data-sonner-toast]:not([data-swiping='true']):not([data-swipe-out='true']) {
+  transform: var(--y) var(--x);
+  transition: transform 450ms cubic-bezier(0.22, 1.2, 0.36, 1), opacity 300ms ease-out, height 400ms;
+}
+[data-sonner-toaster] [data-sonner-toast][data-y-position='top']:not([data-mounted='true']) { --y: translateY(0); }
+[data-sonner-toaster] [data-sonner-toast][data-mounted='true'] { --x: translateX(0); }
+[data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-swipe-out='false'] {
+  --x: translateX(calc(100% + 32px));
+  transition: transform 200ms ease-in, opacity 200ms ease-in;
+}
+[data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-front='true'][data-swipe-out='false'] { --y: translateY(0); }
+[data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-front='false'][data-expanded='true'][data-swipe-out='false'] {
+  --y: translateY(calc(var(--lift) * var(--offset)));
+}
+[data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-front='false'][data-expanded='false'][data-swipe-out='false'] {
+  --y: translateY(calc(var(--lift-amount) * var(--toasts-before))) scale(calc(-1 * var(--scale)));
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-sonner-toaster] [data-sonner-toast] { --x: translateX(0) !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-pop, .toast-draw { animation: none; stroke-dashoffset: 0; }
+}

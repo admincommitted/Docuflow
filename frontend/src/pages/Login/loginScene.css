@@ -1,0 +1,621 @@
+/* Login page scenes (ShipmentScene.jsx + scenes/*.jsx): flat drawings, colours from the theme. */
+.login-showcase {
+  --sc-brand: var(--primary, #0369a1);
+  --sc-sky1: #5fb4e6;
+  --sc-sky2: #86c8ee;
+  --sc-sky3: #b4def5;
+  --sc-sun: #fde68a;
+  --sc-cloud: #ffffff;
+  --sc-sand: #f0a040;
+  --sc-sand2: #f6bd6a;
+  --sc-far: #9fb4c4;
+  --sc-far-window: #c9d6e0;
+  --sc-sea1: #25b4d8;
+  --sc-sea2: #0b7fa8;
+  --sc-quay: #e2e8f0;
+  --sc-quay-side: #aab6c0;
+  --sc-white: #f8fafc;
+  --sc-grey: #94a3b8;
+  --sc-grey-dark: #64748b;
+  --sc-dark: #334155;
+  --sc-glass: #1e3a5f;
+  --sc-glass-car: #bfe3f5;
+  --sc-hull-bottom: #1f2937;
+  --sc-crane: #f28c28;
+  --sc-crane-dark: #c2410c;
+  --sc-palm: #0f766e;
+  --sc-trunk: #9a5b2c;
+  --sc-tree: #2f855a;
+  --sc-road: #3b4148;
+  --sc-kerb: #cbd5e1;
+  --sc-road-line: #f8fafc;
+  --sc-cab: #f8fafc;
+  --sc-wing: #cbd5e1;
+  --sc-bird: #334155;
+  --sc-smoke: #cbd5e1;
+  --sc-haze: #f1f8fd;
+  --sc-sun-edge: #fbbf24;
+  --sc-cloud-shade: #d6e6f2;
+  --sc-glass-deep: #5b8db3;
+  --sc-sea-horizon: #8fd9ee;
+  --sc-road-far: #2a2f35;
+  --sc-beam: 0.18;
+  --sc-snow: #f8fafc;
+
+  position: relative;
+  overflow: hidden;
+  background: var(--sc-sky2);
+  isolation: isolate;
+}
+
+[data-theme='dark'] .login-showcase {
+  --sc-sky1: #02060c;
+  --sc-sky2: #061424;
+  --sc-sky3: #0b2238;
+  --sc-sun: #e5e7eb;
+  --sc-cloud: #1b2a38;
+  --sc-sand: #4a2f14;
+  --sc-sand2: #3a2511;
+  --sc-far: #16222d;
+  --sc-far-window: #fcd34d;
+  --sc-sea1: #06465c;
+  --sc-sea2: #021c26;
+  --sc-quay: #3b434b;
+  --sc-quay-side: #262c32;
+  --sc-white: #cbd5e1;
+  --sc-grey: #64748b;
+  --sc-grey-dark: #475569;
+  --sc-dark: #0f172a;
+  --sc-glass: #fcd34d;
+  --sc-glass-car: #fcd34d;
+  --sc-crane: #c2410c;
+  --sc-crane-dark: #7c2d12;
+  --sc-palm: #0b4f4a;
+  --sc-trunk: #5b3519;
+  --sc-tree: #14532d;
+  --sc-road: #15181b;
+  --sc-kerb: #3b434b;
+  --sc-road-line: #9ca3af;
+  --sc-cab: #cbd5e1;
+  --sc-wing: #94a3b8;
+  --sc-bird: #cbd5e1;
+  --sc-smoke: #475569;
+  --sc-haze: #12324d;
+  --sc-sun-edge: #9ca3af;
+  --sc-cloud-shade: #0d1823;
+  --sc-glass-deep: #b45309;
+  --sc-sea-horizon: #0f5a73;
+  --sc-road-far: #0b0d0f;
+  --sc-beam: 0.55;
+  --sc-snow: #64748b;
+}
+
+/* ---------- slides ---------- */
+.sc-slide {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+.sc-slide[data-active='true'] {
+  opacity: 1;
+}
+.sc-slide svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: scale(1.07);
+  transition: transform 7.5s ease-out;
+}
+.sc-slide[data-active='true'] svg {
+  transform: scale(1);
+}
+.sc-slide:not([data-active='true']) * {
+  animation-play-state: paused;
+}
+
+.sc-caption {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 56px 28px 22px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.6));
+  color: #fff;
+}
+.sc-caption-text {
+  animation: sc-caption-in 0.6s ease both;
+}
+.sc-caption h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.sc-caption p {
+  margin: 4px 0 0;
+  max-width: 420px;
+  font-size: 13px;
+  color: rgb(255 255 255 / 0.88);
+}
+.sc-dots {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+.sc-dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.5);
+  cursor: pointer;
+  transition:
+    width 0.3s ease,
+    background-color 0.3s ease;
+}
+.sc-dot[aria-current='true'] {
+  width: 24px;
+  background: #fff;
+}
+.sc-dot:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* ---------- shared pieces ---------- */
+.sc-stars {
+  display: none;
+}
+[data-theme='dark'] .sc-stars {
+  display: inline;
+}
+[data-theme='dark'] .sc-sun {
+  filter: drop-shadow(0 0 14px rgb(229 231 235 / 0.35));
+}
+.sc-sun {
+  filter: drop-shadow(0 0 18px rgb(253 230 138 / 0.8));
+}
+[data-theme='dark'] .sc-window,
+[data-theme='dark'] .sc-lamp,
+[data-theme='dark'] .sc-headlight {
+  filter: drop-shadow(0 0 4px #fcd34d);
+}
+.sc-headlight {
+  fill: #fde68a;
+}
+.sc-ship-name,
+.sc-truck-subtext,
+.sc-plane-name {
+  font:
+    700 11px/1 system-ui,
+    sans-serif;
+  letter-spacing: 1px;
+  fill: #fff;
+}
+.sc-plane-name {
+  font-size: 13px;
+  fill: var(--sc-brand);
+}
+.sc-truck-text {
+  font:
+    800 24px/1 system-ui,
+    sans-serif;
+  letter-spacing: 1.5px;
+  fill: #fff;
+}
+.sc-truck-subtext {
+  font-size: 12px;
+  letter-spacing: 3px;
+  opacity: 0.85;
+}
+
+.sc-scroll {
+  animation: sc-scroll var(--sc-time) linear infinite;
+}
+.sc-wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sc-spin 0.45s linear infinite;
+}
+.sc-twinkle {
+  animation: sc-twinkle 3s ease-in-out infinite;
+}
+.sc-twinkle:nth-child(3n) {
+  animation-delay: -1s;
+}
+.sc-twinkle:nth-child(3n + 1) {
+  animation-delay: -2s;
+}
+.sc-blink {
+  animation: sc-blink 1.6s steps(1) infinite;
+}
+
+/* ---------- sea ---------- */
+.sc-bob {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: sc-bob 4s ease-in-out infinite;
+}
+.sc-shimmer {
+  animation: sc-shimmer 5s ease-in-out infinite alternate;
+}
+.sc-gulls {
+  animation: sc-gulls 26s linear infinite;
+}
+.sc-flap {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sc-flap 0.5s ease-in-out infinite alternate;
+}
+.sc-tug {
+  animation: sc-tug 46s linear infinite;
+  animation-delay: -18s;
+}
+.sc-palm {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: sc-sway 4s ease-in-out infinite alternate;
+}
+.sc-trolley {
+  animation: sc-trolley 10s ease-in-out infinite;
+}
+.sc-cable {
+  transform-box: fill-box;
+  transform-origin: top;
+  animation: sc-cable 10s ease-in-out infinite;
+}
+.sc-hook {
+  animation: sc-hook 10s ease-in-out infinite;
+}
+
+/* ---------- road ---------- */
+.sc-bounce {
+  animation: sc-bounce 0.35s ease-in-out infinite alternate;
+}
+.sc-smoke {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sc-smoke 1.6s ease-out infinite;
+}
+.sc-car {
+  animation: sc-car 6s linear infinite;
+  animation-delay: -1s;
+}
+
+/* ---------- air ---------- */
+.sc-fly {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sc-fly 6s ease-in-out infinite;
+}
+.sc-contrail {
+  stroke: #fff;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 46 14;
+  opacity: 0.6;
+  animation: sc-contrail 0.5s linear infinite;
+}
+.sc-contrail-far {
+  stroke-width: 3;
+  opacity: 0.4;
+}
+.sc-far-plane {
+  animation: sc-far-plane 36s linear infinite;
+  animation-delay: -8s;
+}
+
+@keyframes sc-scroll {
+  to {
+    transform: translateX(-800px);
+  }
+}
+@keyframes sc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes sc-twinkle {
+  50% {
+    opacity: 0.25;
+  }
+}
+@keyframes sc-blink {
+  50% {
+    opacity: 0.15;
+  }
+}
+@keyframes sc-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(5px) rotate(0.5deg);
+  }
+}
+@keyframes sc-shimmer {
+  from {
+    transform: translateX(-14px);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateX(14px);
+    opacity: 1;
+  }
+}
+@keyframes sc-gulls {
+  from {
+    transform: translateX(-120px);
+  }
+  to {
+    transform: translateX(900px);
+  }
+}
+@keyframes sc-flap {
+  to {
+    transform: scaleY(0.35);
+  }
+}
+@keyframes sc-tug {
+  from {
+    transform: translateX(900px);
+  }
+  to {
+    transform: translateX(-120px);
+  }
+}
+@keyframes sc-sway {
+  from {
+    transform: rotate(-2.5deg);
+  }
+  to {
+    transform: rotate(2.5deg);
+  }
+}
+@keyframes sc-trolley {
+  0%,
+  40% {
+    transform: translateX(0);
+  }
+  62%,
+  85% {
+    transform: translateX(150px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+@keyframes sc-cable {
+  0%,
+  10%,
+  34%,
+  66%,
+  76%,
+  100% {
+    transform: scaleY(1);
+  }
+  20%,
+  26%,
+  70%,
+  72% {
+    transform: scaleY(2);
+  }
+}
+@keyframes sc-hook {
+  0%,
+  10%,
+  34%,
+  66%,
+  76%,
+  100% {
+    transform: translateY(0);
+  }
+  20%,
+  26%,
+  70%,
+  72% {
+    transform: translateY(36px);
+  }
+}
+@keyframes sc-bounce {
+  to {
+    transform: translateY(-2px);
+  }
+}
+@keyframes sc-smoke {
+  from {
+    transform: translate(0, 0) scale(0.6);
+    opacity: 0.7;
+  }
+  to {
+    transform: translate(-34px, -46px) scale(1.8);
+    opacity: 0;
+  }
+}
+@keyframes sc-car {
+  0% {
+    transform: translateX(900px);
+  }
+  35%,
+  100% {
+    transform: translateX(-260px);
+  }
+}
+@keyframes sc-fly {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-12px) rotate(-1.2deg);
+  }
+}
+@keyframes sc-contrail {
+  to {
+    stroke-dashoffset: 60;
+  }
+}
+@keyframes sc-far-plane {
+  from {
+    transform: translateX(-120px);
+  }
+  to {
+    transform: translateX(900px);
+  }
+}
+@keyframes sc-caption-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- light and depth ---------- */
+.sc-rays {
+  transform-box: view-box;
+  transform-origin: 640px 110px;
+  animation: sc-rays 60s linear infinite;
+}
+[data-theme='dark'] .sc-rays,
+[data-theme='dark'] .sc-flare,
+[data-theme='dark'] .sc-sweep {
+  display: none;
+}
+.sc-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sc-pulse 5s ease-in-out infinite;
+}
+.sc-glitter ellipse {
+  animation: sc-glitter 1.6s ease-in-out infinite alternate;
+}
+.sc-ripple {
+  transform-box: fill-box;
+  transform-origin: top;
+  animation: sc-ripple 3s ease-in-out infinite;
+}
+.sc-wake {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: sc-wake 2.4s ease-in-out infinite;
+}
+.sc-sweep {
+  animation: sc-sweep 11s ease-in-out infinite;
+}
+.sc-glint {
+  opacity: 0;
+  animation: sc-glint 5s ease-in-out infinite;
+}
+.sc-flare {
+  animation: sc-flare 6s ease-in-out infinite;
+}
+.sc-beam {
+  animation: sc-beam 3s ease-in-out infinite;
+}
+
+@keyframes sc-rays {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes sc-pulse {
+  50% {
+    transform: scale(1.12);
+    opacity: 0.8;
+  }
+}
+@keyframes sc-glitter {
+  from {
+    opacity: 0.15;
+    transform: scaleX(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1.1);
+  }
+}
+@keyframes sc-ripple {
+  0%,
+  100% {
+    transform: scaleY(1) skewX(0deg);
+  }
+  50% {
+    transform: scaleY(1.04) skewX(1.5deg);
+  }
+}
+@keyframes sc-wake {
+  0%,
+  100% {
+    transform: scaleX(1);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scaleX(1.3);
+    opacity: 0.25;
+  }
+}
+@keyframes sc-sweep {
+  0%,
+  15% {
+    transform: translateX(0);
+  }
+  65%,
+  100% {
+    transform: translateX(1400px);
+  }
+}
+@keyframes sc-glint {
+  0%,
+  40% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  50% {
+    opacity: 0.9;
+  }
+  75% {
+    transform: translateX(360px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(360px);
+    opacity: 0;
+  }
+}
+@keyframes sc-flare {
+  50% {
+    opacity: 0.55;
+  }
+}
+@keyframes sc-beam {
+  50% {
+    opacity: 0.75;
+  }
+}
+
+@media (max-width: 1023px) {
+  .sc-caption {
+    padding: 40px 16px 12px;
+  }
+  .sc-caption h2 {
+    font-size: 16px;
+  }
+  .sc-caption p {
+    font-size: 12px;
+  }
+}
+@media (max-width: 480px) {
+  .sc-caption p {
+    display: none;
+  }
+}

@@ -1,0 +1,128 @@
+// Clients (agents), their addresses, contacts and KYC.
+import { mssqlTable, bigint, varchar, int, datetime, char, primaryKey, foreignKey } from 'drizzle-orm/mssql-core';
+
+export const clientRefPerson = mssqlTable(
+  'client_ref_person',
+  {
+    id: bigint({ mode: 'number' }).identity({ seed: 1, increment: 1 }),
+    clientId: int('client_id'),
+    clientName: varchar('client_name', { length: 200 }),
+    refPerson: varchar('ref_person', { length: 200 }),
+    addressLine1: varchar('address_line_1', { length: 500 }),
+    addressLine2: varchar('address_line_2', { length: 500 }),
+    city: varchar({ length: 100 }),
+    pincode: varchar({ length: 10 }),
+    state: varchar({ length: 50 }),
+    country: varchar({ length: 50 }),
+    ctxType: varchar('ctx_type', { length: 100 }),
+    ctxState: varchar('ctx_state', { length: 50 }),
+    ctxStateCode: int('ctx_state_code'),
+    regNo: varchar('reg_no', { length: 100 }),
+    mob1: varchar({ length: 10 }),
+    mob2: varchar({ length: 10 }),
+    faxNo: varchar('fax_no', { length: 10 }),
+    email1: varchar({ length: 100 }),
+    email2: varchar({ length: 100 }),
+    website: varchar({ length: 100 }),
+    createdBy: varchar('created_by', { length: 200 }),
+    createdDateTime: datetime('created_date_time', { mode: 'string' }),
+    updatedBy: varchar('updated_by', { length: 100 }),
+    updatedDateTime: datetime('updated_date_time', { mode: 'string' }),
+    status: char({ length: 1 }),
+  },
+  (table) => [primaryKey({ columns: [table.id], name: 'PK__client_r__3213E83F30DACDE8' })],
+);
+
+export const clientAliases = mssqlTable(
+  'ClientAliases',
+  {
+    id: int().identity({ seed: 1, increment: 1 }),
+    clientId: int('client_id').notNull(),
+    clientAliasName: varchar('client_alias_name', { length: 255 }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.id], name: 'PK__ClientAl__3213E83F34335694' }),
+    foreignKey({
+      columns: [table.clientId],
+      foreignColumns: [clients.clientId],
+      name: 'FK_ClientAliases_Client',
+    }).onDelete('cascade'),
+  ],
+);
+
+export const clients = mssqlTable(
+  'clients',
+  {
+    clientId: int('client_id').identity({ seed: 1, increment: 1 }),
+    clientName: varchar('client_name', { length: 200 }),
+    clientMob: varchar('client_mob', { length: 10 }),
+    clientBranch: varchar('client_branch', { length: 100 }),
+    pan: varchar('PAN', { length: 100 }),
+    createdBy: varchar('created_by', { length: 200 }),
+    createdDateTime: datetime('created_date_time', { mode: 'string' }),
+    updatedBy: varchar('updated_by', { length: 100 }),
+    updatedDateTime: datetime('updated_date_time', { mode: 'string' }),
+    status: char({ length: 1 }),
+    clientEmail: varchar('client_email', { length: 200 }),
+    clientMarketPerson: varchar('client_marketPerson', { length: 200 }),
+    gstNo: varchar('gst_No', { length: 100 }),
+    legalNameOfBussiness: varchar('legal_Name_Of_Bussiness', { length: 100 }),
+    constitutionOfBussiness: varchar('constitution_Of_Bussiness', { length: 100 }),
+    hsnNo: varchar('hsn_No', { length: 100 }),
+    serviceNature: varchar('service_Nature', { length: 100 }),
+    clientType: varchar({ length: 100 }),
+    subClientOf: varchar({ length: 500 }),
+    clientPortalId: varchar({ length: 10 }),
+    clientPortalPassword: varchar({ length: 100 }),
+  },
+  (table) => [primaryKey({ columns: [table.clientId], name: 'CONSTRAINT_NAME' })],
+);
+
+export const clientsAddress = mssqlTable(
+  'clients_address',
+  {
+    id: bigint({ mode: 'number' }).identity({ seed: 1, increment: 1 }),
+    clientId: int('client_id'),
+    clientName: varchar('client_name', { length: 200 }),
+    contactPerson: varchar('contact_person', { length: 200 }),
+    addressLine1: varchar('address_line_1', { length: 500 }),
+    addressLine2: varchar('address_line_2', { length: 500 }),
+    city: varchar({ length: 100 }),
+    pincode: varchar({ length: 10 }),
+    state: varchar({ length: 50 }),
+    country: varchar({ length: 50 }),
+    ctxType: varchar('ctx_type', { length: 100 }),
+    ctxState: varchar('ctx_state', { length: 50 }),
+    ctxStateCode: varchar('ctx_state_code', { length: 50 }),
+    regNo: varchar('reg_no', { length: 100 }),
+    mob1: varchar({ length: 10 }),
+    mob2: varchar({ length: 10 }),
+    faxNo: varchar('fax_no', { length: 10 }),
+    email1: varchar({ length: 100 }),
+    email2: varchar({ length: 100 }),
+    website: varchar({ length: 100 }),
+    createdBy: varchar('created_by', { length: 200 }),
+    createdDateTime: datetime('created_date_time', { mode: 'string' }),
+    updatedBy: varchar('updated_by', { length: 100 }),
+    updatedDateTime: datetime('updated_date_time', { mode: 'string' }),
+    status: char({ length: 1 }),
+    addGST: varchar({ length: 100 }),
+  },
+  (table) => [primaryKey({ columns: [table.id], name: 'PK__clients___3213E83FAE429109' })],
+);
+
+export const kyCdocument = mssqlTable(
+  'KYCdocument',
+  {
+    id: int().identity({ seed: 1, increment: 1 }),
+    clientId: varchar('client_id', { length: 'max' }),
+    docName: varchar({ length: 'max' }),
+    docPath: varchar({ length: 'max' }),
+    createdBy: varchar('created_by', { length: 200 }),
+    createdDateTime: datetime('created_date_time', { mode: 'string' }),
+    updatedBy: varchar('updated_by', { length: 200 }),
+    updatedDateTime: datetime('updated_date_time', { mode: 'string' }),
+    status: char({ length: 1 }),
+  },
+  (table) => [primaryKey({ columns: [table.id], name: 'PK__KYCdocum__3213E83F87139695' })],
+);

@@ -1,0 +1,142 @@
+import fs from 'node:fs';
+import { and, asc, eq, gte, sql } from 'drizzle-orm';
+import { db } from '../../../config/database.js';
+import { emailConfiguration, statusSegment } from '../../../db/schema/index.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../../core/http/index.js';
+import { RECORD_TYPES } from './operation.constants.js';
+import { fileStamp, removeStoredFiles, safeName, saveUpload } from './operation.files.js';
+
+// Row actions of the BOE / SB lists on the old stored procedures. No e-mail, WhatsApp or ULIP calls on purpose.
+
+const execObjects = (query) => db.execute(query, 'objects');
+const DELETE_ROLES = ['ADMIN', 'DIRECTOR'];
+
+// BE / SB no + date (dd-mm-yyyy) identify a shipment in every old table
+async function shipmentKeys(recordTypeKey, id) {
+  const [row] = await db
+    .select({
+      id: emailConfiguration.emailConfigurationId,
+      beNo: emailConfiguration.beOrSENo,
+      beDate: emailConfiguration.beOrSEDate,
+      jobId: emailConfiguration.jobId,
+    })
+    .from(emailConfiguration)
+    .where(
+      and(
+        eq(emailConfiguration.emailConfigurationId, id),
+        eq(emailConfiguration.recordType, RECORD_TYPES[recordTypeKey].recordType),
+      ),
+    );
+  if (!row) throw new NotFoundError('Shipment not found');
+  return row;
+}
+
+export async function conversationOf(recordTypeKey, id) {
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+  const [mail] = await execObjects(sql`
+    SELECT TOP 1 mailSubject AS subject, mailBody AS body, mailFrom AS [from], created
+    FROM shippmentConversation
+    WHERE BE_Or_SE_No = ${beNo} AND BE_Or_SE_Date = ${beDate}
+    ORDER BY id DESC`);
+  if (!mail) throw new NotFoundError('No e-mail saved for this shipment');
+  return mail;
+}
+
+const igmDateText = (iso) => (iso ? iso.split('-').reverse().join('/') : null);
+
+export async function updateDetails(recordTypeKey, id, details) {
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+  await execObjects(sql`EXEC email_update_form
+    @jobId = ${details.jobId}, @portCode = ${details.portCode}, @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate},
+    @mawb = ${details.mawbNo}, @hawb = ${details.hawbNo}, @clientId = ${details.clientId},
+    @clientName = ${details.clientName}, @Docket_no = ${details.docketNo}, @shipmentStatus = ${details.shipmentStatus},
+    @Email_Configuration_Id = ${id}, @fileById = ${details.fileById}, @fileByName = ${details.fileByName},
+    @igmNo = ${details.igmNo}, @igmDate = ${igmDateText(details.igmDate)}, @containerNo = ${details.containerNo}`);
+}
+
+// the DSR (daily status) row of a shipment: dsrForm.boeNo + the day it was filed
+async function dsrIdOf(beNo, beDate) {
+  const [row] = await execObjects(sql`
+    SELECT TOP 1 id FROM dsrForm
+    WHERE boeNo = ${beNo} AND TRY_CAST(boeFilled AS date) = TRY_CONVERT(date, ${beDate}, 105)
+    ORDER BY id DESC`);
+  if (!row) throw new NotFoundError('There is no DSR (daily status) entry for this shipment yet');
+  return row.id;
+}
+
+export async function statusOf(recordTypeKey, id) {
+  const shipment = await shipmentKeys(recordTypeKey, id);
+  const dsrId = await dsrIdOf(shipment.beNo, shipment.beDate);
+  const [current = {}] = await execObjects(sql`EXEC get_status_and_email_by_id @id = ${dsrId}`);
+  const counter = Number(current.statusCounter) || 0;
+  const steps = await db
+    .select({ step: statusSegment.statusStep, description: statusSegment.statusDesc })
+    .from(statusSegment)
+    .where(
+      and(
+        eq(statusSegment.recordType, RECORD_TYPES[recordTypeKey].recordType),
+        gte(statusSegment.statusStep, counter),
+        eq(statusSegment.status, true),
+      ),
+    )
+    .orderBy(asc(statusSegment.statusStep));
+  return {
+    jobId: shipment.jobId,
+    statusCounter: counter,
+    isPriorityPlan: Boolean(current.isPriorityPlan),
+    history: String(current.currStatus || '')
+      .split(',')
+      .map((line) => line.trim())
+      .filter(Boolean),
+    steps,
+  };
+}
+
+export async function updateStatus(recordTypeKey, id, { statusCounter, description, isPriorityPlan }, userName) {
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+  const dsrId = await dsrIdOf(beNo, beDate);
+  // the history is one comma separated text, so a comma would split the line
+  const line = `${description.replace(/,/g, ' ')} (Up. By ${userName})`;
+  await execObjects(sql`EXEC UpdateDSRStatus
+    @id = ${dsrId}, @Description = ${line}, @statusCounter = ${statusCounter}, @isPriorityPlan = ${isPriorityPlan}`);
+}
+
+export async function uploadDocuments(recordTypeKey, id, files) {
+  if (!files?.length) throw new BadRequestError('Choose at least one file');
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+  const saved = [];
+  for (const file of files) {
+    const { name, storedPath } = await saveUpload('ShippingDocs', file);
+    await execObjects(sql`EXEC Save_ShippingDoc @Email_Configuration_Id = ${id}, @BE_or_SE_No = ${beNo},
+      @BE_or_SE_Date = ${beDate}, @Docs_Name = ${name}, @Docs_Url = ${storedPath}`);
+    saved.push(name);
+  }
+  return { saved };
+}
+
+export async function uploadDocket(recordTypeKey, id, files) {
+  if (!files?.length) throw new BadRequestError('Choose the docket file');
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+  for (const file of files) {
+    const extension = (safeName(file.originalname).match(/\.[\w]{1,8}$/) || [''])[0];
+    const { storedPath } = await saveUpload('ShippingDocs', file, `${fileStamp()} Docket File${extension}`);
+    await execObjects(sql`EXEC Save_DocketDoc @Email_Configuration_Id = ${id}, @BE_or_SE_No = ${beNo},
+      @BE_or_SE_Date = ${beDate}, @Docs_Name = ${'Docket File'}, @Docs_Url = ${storedPath}`);
+  }
+  return { saved: files.length };
+}
+
+/** Admin / Director only; the SP also removes the expenses and DSR rows. */
+export async function deleteShipment(recordTypeKey, id, roles = []) {
+  if (!roles.some((role) => DELETE_ROLES.includes(role))) {
+    throw new ForbiddenError('Only an Admin or Director can delete a shipment');
+  }
+  await shipmentKeys(recordTypeKey, id);
+  const [paths = {}] = await execObjects(sql`EXEC deleteShipment @EmailId = ${id}`);
+  await removeStoredFiles(Object.values(paths).filter(Boolean));
+}
+
+const airlines = JSON.parse(fs.readFileSync(new URL('./data/airlines.json', import.meta.url), 'utf8'));
+
+export const airlineOf = (mawb) =>
+  airlines.find((airline) => airline.AirlineCode === String(mawb || '').slice(0, 3))?.AirlineName || null;
