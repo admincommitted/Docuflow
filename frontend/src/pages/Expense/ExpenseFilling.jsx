@@ -82,14 +82,23 @@ const LIST_PATH = {
   console: '/import-operation?view=console',
 }
 const NUMBER_LABEL = { import: 'BE', export: 'SB', console: 'Shipment' }
-const QUEUE_TABS = ['expenses', 'bills', 'accounts']
+const QUEUE_TABS = ['expenses', 'bills', 'accounts', 'billing']
 
 // opened from a Work Queue tab: once that tab's work on the job is finished, the next job of the tab's page opens
-const DONE_TAB = { pay: 'accounts', approve: 'expenses', reject: 'expenses', bill: 'bills' }
+const DONE_TAB = {
+  pay: 'accounts',
+  approve: 'expenses',
+  reject: 'expenses',
+  bill: 'bills',
+  makeBill: 'billing',
+  sendBill: 'billing',
+}
 const TAB_WORK_LEFT = {
   accounts: (data) => data.expenses.some((row) => row.payable),
   expenses: (data) => data.expenses.some((row) => row.stage === 'withDirector'),
   bills: (data) => data.bill?.state === 'pending',
+  // billed but the expense filling is still open: nothing more billing can do here now
+  billing: (data) => data.bill?.state === 'billed' && Boolean(data.shipment.isClosed),
 }
 const ADVANCE_DELAY_MS = 1200
 const jobLabel = (job) => `${NUMBER_LABEL[job.recordType] || 'BE'} ${job.beNo || job.shipmentId}`
@@ -564,7 +573,10 @@ function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
   }
   const openFile = async (row, which) => {
     try {
-      await openBlobInNewTab(() => fetchExpenseReceipt(recordType, id, row.id, which))
+      await openBlobInNewTab(
+        () => fetchExpenseReceipt(recordType, id, row.id, which),
+        row.fileName || row.charge || 'receipt',
+      )
     } catch (error) {
       notify.error('File not opened', { description: await blobErrorMessage(error) })
     }
@@ -708,7 +720,12 @@ function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
         </Tabs>
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">
           {payableRows.length > 0 && (
-            <Button variant="default" disabled={!pickedRows.length} onClick={() => setPaying(pickedRows)}>
+            <Button
+              variant="default"
+              disabled={!pickedRows.length}
+              disabledHint="Tick the lines to pay first"
+              onClick={() => setPaying(pickedRows)}
+            >
               <Banknote /> Pay selected ({pickedRows.length}) · {money(pickedTotal)}
             </Button>
           )}
@@ -962,7 +979,9 @@ function ExpenseFillingPage({ recordType, id, back }) {
       ) : (
         <>
           <ShipmentFacts shipment={shipment} recordType={recordType} numberLabel={numberLabel} />
-          {data.bill && <BillCard data={data} recordType={recordType} id={id} onChanged={load} onDone={done} />}
+          {(data.bill || data.canBill) && (
+            <BillCard data={data} recordType={recordType} id={id} onChanged={load} onDone={done} />
+          )}
           <ExpenseLines data={data} recordType={recordType} id={id} onChanged={load} onDone={done} />
           <Dialog open={adding} onOpenChange={setAdding}>
             <DialogContent className="tw:sm:max-w-3xl">
@@ -989,7 +1008,7 @@ function ExpenseFillingPage({ recordType, id, back }) {
   )
 }
 
-/** /expense-filling?type=import&id=123[&back=expenses|bills|accounts] (the list's "Filling" link, the Work Queue's "Open") */
+/** /expense-filling?type=import&id=123[&back=expenses|bills|accounts|billing] (the list's "Filling" link, the Work Queue's "Open") */
 export default function ExpenseFilling() {
   const [params] = useSearchParams()
   const recordType = ['export', 'console'].includes(params.get('type')) ? params.get('type') : 'import'
@@ -1001,7 +1020,7 @@ export default function ExpenseFilling() {
       page={
         recordType === 'console'
           ? [PAGES.importConsole, PAGES.approvalBill]
-          : [TYPE_PAGE[recordType], PAGES.approvalExpense, PAGES.approvalBill, PAGES.accountPay]
+          : [TYPE_PAGE[recordType], PAGES.approvalExpense, PAGES.approvalBill, PAGES.accountPay, PAGES.billing]
       }
     >
       {id > 0 ? (

@@ -1,8 +1,10 @@
 import fs from 'node:fs';
+import mssql from 'mssql';
 import { and, eq, sql } from 'drizzle-orm';
-import { db } from '../../../config/database.js';
+import { db, pool } from '../../../config/database.js';
 import { emailConfiguration } from '../../../db/schema/index.js';
 import { BadRequestError, NotFoundError } from '../../../core/http/index.js';
+import { dmyDayList } from '../../../core/sql/dmyDays.js';
 import { RECORD_TYPES, ROW_DOCUMENTS } from './operation.constants.js';
 import { toShipmentRow } from './operation.mapper.js';
 import { physicalPathOf } from './operation.files.js';
@@ -11,40 +13,195 @@ const MAX_ROWS = 5000;
 
 const execObjects = (query) => db.execute(query, 'objects');
 
-/** The list for one record type, read by the old stored procedures (same rows as the old pages show). */
+// The columns of the old list procedures (Shipping_BY_Date, AllBEO, AllLEO, ViewReleaseOrHandoverAtOperation) without
+// df.currStatus: the whole DSR history, ~40% of a list, and the grid never shows it.
+const SHIPMENT_COLUMNS = [
+  'BE_Or_SE_Type',
+  'Job_Id',
+  'Port_Code',
+  'ImporterExporter_Name',
+  'PKG',
+  'WT',
+  'Port_Of_Final_Destination',
+  'BE_Or_SE_No',
+  'BE_Or_SE_Date',
+  'Invoice_No',
+  'INV_Value',
+  'TOT_ASS_Val',
+  'FOB_Value',
+  'Description',
+  'MAWB_NO',
+  'HAWB_No',
+  'IGM_No',
+  'IGM_Date',
+  'Total_Duty',
+  'Scheme_Desc',
+  'Reward_Benefit',
+  'Email_Configuration_Pdf_Url',
+  'Email_Configuration_Id',
+  'Leo_date',
+  'eGatepass_Date AS Gatepass_Date',
+  'gatepass_url',
+  'dutyValue',
+  'customCopyPath',
+  'IsDocumentUploaded',
+  'isExpenseFilled',
+  'isClose',
+  'emailFirstCopy_Pdf',
+  'isDocketUploaded',
+  'clientId',
+  'clientName AS partyName',
+  'shipmentStatus',
+  'Docket_No',
+  'gatepassNo',
+  'Record_Type',
+  'fileById',
+  'fileByName',
+  'containerNo',
+];
+
+const SEARCH_COLUMNS = [
+  'Job_Id',
+  'BE_Or_SE_No',
+  'MAWB_NO',
+  'HAWB_No',
+  'Docket_No',
+  'ImporterExporter_Name',
+  'clientName',
+];
+
+const varchar = (value, length) => sql`CAST(${value} AS varchar(${sql.raw(String(length))}))`;
+
+const searchFilter = (search, length) =>
+  sql` AND (${sql.join(
+    SEARCH_COLUMNS.map((column) => sql`e.${sql.raw(column)} LIKE '%' + ${varchar(search, length)} + '%'`),
+    sql` OR `,
+  )})`;
+
+const portFilter = (shipmentType, length, strict) =>
+  sql`${strict ? sql` AND e.Port_Code IS NOT NULL AND e.Port_Code <> ''` : sql``}
+    AND e.Port_Code IN (SELECT Port_Code FROM fun_GetPortCodes(${varchar(shipmentType, length)}))`;
+
+const boeTypeFilter = (boeType, length) => sql` AND LTRIM(RTRIM(e.BE_Or_SE_Type)) = ${varchar(boeType, length)}`;
+
+const LOCATION_APPLY = sql`
+  OUTER APPLY (SELECT TOP 1 currentlocation FROM UlipLdbTrackLog ultl
+    WHERE ultl.be_or_se_no = e.be_or_se_no AND ultl.be_or_se_date = e.be_or_se_date ORDER BY ultl.id DESC) ultl`;
+
+/**
+ * The rows of the old date-list procedures, written by hand. They compare CONVERT(date, BE_Or_SE_Date, 105), a convert
+ * on each of ~600k rows, and join ExpenseDetails only to GROUP BY ~50 columns back out of it; here the date is matched
+ * as text and the dsrForm / tracking joins are their own. `released` keeps the ExpenseDetails join:
+ * ViewReleaseOrHandoverAtOperation has no GROUP BY, so it lists a job once per expense line.
+ */
+function shipmentListQuery({ dateMatch, recordType, top, omit = [], released = false, filters = [], count = false }) {
+  const from = sql`
+    FROM Email_Configuration e
+    ${released ? sql`LEFT JOIN ExpenseDetails ex ON e.BE_or_SE_No = ex.BE_or_SE_No AND e.BE_Or_SE_Date = ex.BE_Or_SE_Date` : sql``}
+    LEFT JOIN dsrForm df ON df.boeno = e.BE_or_SE_No AND CAST(df.boeFilled AS DATE) = CONVERT(DATE, e.BE_Or_SE_Date, 105)`;
+  const where = sql`WHERE ${dateMatch} AND e.Record_Type = ${varchar(recordType, 100)}${sql.join(filters, sql``)}`;
+  // the tracking OUTER APPLY gives at most one row, so it never changes the count
+  if (count) return sql`SELECT COUNT(*) AS total ${from} ${where}`;
+  const columns = SHIPMENT_COLUMNS.filter((column) => !omit.includes(column)).map((column) => `e.${column}`);
+  const withLocation = !omit.includes('currentlocation');
+  // that procedure is not dynamic SQL, so its '''' is a quote character and not an empty text
+  const blankUser = released ? "''''" : "''";
+  return sql`
+    SELECT ${top ? sql.raw(`TOP (${top})`) : sql``} ${sql.raw(columns.join(', '))},
+      df.planingStatus, df.boeStatus, df.id AS dsrFormId, ${withLocation ? sql`ultl.currentlocation,` : sql``}
+      CASE WHEN df.updated_by IS NULL OR df.updated_by = ${sql.raw(blankUser)} THEN df.created_by ELSE df.updated_by END
+        AS updated_by
+    ${from}
+    ${withLocation ? LOCATION_APPLY : sql``}
+    ${where}
+    ORDER BY e.Email_Configuration_Id DESC`;
+}
+
+/** AllBEO / AllLEO: today's shipments (India date), at most 1000, with each procedure's own columns. */
+const todayQuery = (recordTypeKey, recordType) =>
+  shipmentListQuery({
+    dateMatch: sql`e.BE_Or_SE_Date = CONVERT(varchar(10), CAST(DATEADD(MINUTE, 330, GETUTCDATE()) AS DATE), 105)`,
+    recordType,
+    top: 1000,
+    omit: recordTypeKey === 'import' ? ['Invoice_No'] : ['BE_Or_SE_Type', 'currentlocation'],
+  });
+
+/** Shipping_BY_Date: the first MAX_ROWS + 1 rows, or (count) how many rows it gives in all. */
+const dateRangeQuery = (recordType, query, days, count = false) =>
+  shipmentListQuery({
+    dateMatch: sql`e.BE_Or_SE_Date IN (${days})`,
+    recordType,
+    top: MAX_ROWS + 1,
+    count,
+    filters: [
+      query.shipmentType !== 'both' && portFilter(query.shipmentType, 100, true),
+      query.boeType != null && boeTypeFilter(query.boeType, 100),
+      query.search != null && searchFilter(query.search, 100),
+    ].filter(Boolean),
+  });
+
+/** ViewReleaseOrHandoverAtOperation, first MAX_ROWS + 1 rows: the planned (released) jobs. */
+const releasedQuery = (recordType, query, days) =>
+  shipmentListQuery({
+    dateMatch: sql`e.BE_Or_SE_Date IN (${days})`,
+    recordType,
+    top: MAX_ROWS + 1,
+    released: true,
+    filters: [
+      sql` AND df.planingStatus IS NOT NULL`,
+      query.shipmentType !== 'both' && portFilter(query.shipmentType, 50, false),
+      query.boeType != null && boeTypeFilter(query.boeType, 200),
+      query.search != null && searchFilter(query.search, 200),
+    ].filter(Boolean),
+  });
+
+/** BEObyPara / LEObyPara, first page of MAX_ROWS + 1 rows (the procedure pages when both are given) + its count. */
+async function paramSearch(procedure, query) {
+  const { recordsets } = await pool
+    .request()
+    .input('para', mssql.NVarChar(500), query.search)
+    .input('paraType', mssql.NVarChar(500), query.paramField ?? null)
+    .input('PageNo', mssql.Int, 1)
+    .input('PageSize', mssql.Int, MAX_ROWS + 1)
+    .execute(procedure);
+  const rows = recordsets[0] ?? [];
+  return { rows, total: Number(recordsets[1]?.[0]?.TotalCount ?? rows.length) };
+}
+
+/** The list for one record type: the same rows as the old stored procedures (old pages) give. */
 export async function listShipments(recordTypeKey, query) {
-  const { recordType, listProcedure, paramProcedure } = RECORD_TYPES[recordTypeKey];
+  const { recordType, paramProcedure } = RECORD_TYPES[recordTypeKey];
   let rows;
+  let total;
 
   if (query.mode === 'today') {
-    rows = await execObjects(sql`EXEC ${sql.raw(listProcedure)}`);
+    rows = await execObjects(todayQuery(recordTypeKey, recordType));
   } else if (query.mode === 'pending' || query.mode === 'released') {
     if (recordTypeKey !== 'import') throw new BadRequestError('Release lists are only for Import');
-    // the released procedure skips the text filter only for '' (not NULL)
-    rows =
-      query.mode === 'pending'
-        ? await execObjects(sql`EXEC ViewReleasePendingAtOperation`)
-        : await execObjects(sql`EXEC ViewReleaseOrHandoverAtOperation
-            @from = ${query.from}, @to = ${query.to}, @recordType = ${recordType},
-            @shipment_type = ${query.shipmentType}, @search = ${query.search ?? ''}, @boeSbType = ${query.boeType},
-            @start = 0, @length = ${MAX_ROWS + 1}`);
-  } else if (query.mode === 'param') {
-    rows = await execObjects(
-      sql`EXEC ${sql.raw(paramProcedure)} @para = ${query.search}, @paraType = ${query.paramField ?? null}, @PageNo = NULL, @PageSize = NULL`,
-    );
-  } else {
-    const procedure = query.mode === 'gatepass' ? 'BEO_BY_GATEPASS_DATE' : 'Shipping_BY_Date';
-    if (query.mode === 'gatepass' && recordTypeKey !== 'import') {
-      throw new BadRequestError('Gatepass date search is only for Import');
+    if (query.mode === 'pending') {
+      rows = await execObjects(sql`EXEC ViewReleasePendingAtOperation`);
+    } else {
+      const days = dmyDayList(query.from, query.to);
+      rows = days ? await execObjects(releasedQuery(recordType, query, days)) : [];
     }
+  } else if (query.mode === 'param') {
+    ({ rows, total } = await paramSearch(paramProcedure, query));
+  } else if (query.mode === 'gatepass') {
+    if (recordTypeKey !== 'import') throw new BadRequestError('Gatepass date search is only for Import');
     // named parameters: the old app passed them by position and put the Export search text into @boeSbType
-    rows = await execObjects(sql`EXEC ${sql.raw(procedure)}
+    rows = await execObjects(sql`EXEC BEO_BY_GATEPASS_DATE
       @from = ${query.from}, @to = ${query.to}, @record_type = ${recordType},
       @shipment_type = ${query.shipmentType}, @boeSbType = ${query.boeType}, @searchPara = ${query.search}`);
+  } else {
+    const days = dmyDayList(query.from, query.to);
+    rows = days ? await execObjects(dateRangeQuery(recordType, query, days)) : [];
+    // only a capped list needs its full count (a second, narrow query: no tracking lookups, no wide columns)
+    if (rows.length > MAX_ROWS) [{ total }] = await execObjects(dateRangeQuery(recordType, query, days, true));
   }
 
+  total ??= rows.length;
   const shipments = rows.slice(0, MAX_ROWS).map(toShipmentRow);
-  return { shipments, total: rows.length, truncated: rows.length > MAX_ROWS };
+  return { shipments, total, truncated: total > MAX_ROWS };
 }
 
 async function shipmentById(recordTypeKey, id) {

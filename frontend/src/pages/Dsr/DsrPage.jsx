@@ -13,7 +13,7 @@ import ReviewTab from './ReviewTab'
 // page key. The tab is in the address (/dsr/review) so a link or a reload opens the same tab.
 const TABS = [
   { value: 'checklist', label: 'Checklist', page: PAGES.dsrChecklist, element: <ChecklistTab /> },
-  { value: 'review', label: 'Review', page: PAGES.dsrReview, element: <ReviewTab /> },
+  { value: 'review', label: 'Review', page: [PAGES.dsrReview, PAGES.dsrPlan], element: <ReviewTab /> },
   { value: 'closed', label: 'Close DSR', page: PAGES.dsrClose, element: <ClosedTab /> },
   { value: 'report', label: 'DSR Report', page: PAGES.dsrReport, element: <ReportTab /> },
 ]
@@ -22,7 +22,7 @@ export default function DsrPage() {
   const { tab } = useParams()
   const navigate = useNavigate()
   const pages = useAuthStore((state) => state.pages)
-  const allowed = TABS.filter((item) => pages.includes(item.page))
+  const allowed = TABS.filter((item) => [item.page].flat().some((page) => pages.includes(page)))
   const current = allowed.find((item) => item.value === tab)
   if (!current)
     return allowed.length ? <Navigate to={`/dsr/${allowed[0].value}`} replace /> : <Navigate to="/" replace />

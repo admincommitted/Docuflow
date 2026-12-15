@@ -123,3 +123,130 @@ export function rateCardHtml(card) {
 </body>
 </html>`;
 }
+
+const amountText = (value) =>
+  Number(value ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/**
+ * Proforma invoice of a job (old Billing > Quotation popup "Print PDF" = performaInvoice.html): the shipment, the
+ * ticked lines with GST, totals. A page to print or save as PDF.
+ */
+export function proformaHtml({ facts, card, lines }) {
+  const isImport = facts.recordType !== 'Export';
+  const total = lines.reduce((sum, line) => sum + line.amount, 0);
+  const gst = lines.reduce((sum, line) => sum + line.gstAmount, 0);
+  const pairs = [
+    ['Job no', facts.jobId],
+    ['Docket no', facts.docketNo],
+    [isImport ? 'BOE no' : 'SB no', facts.beNo],
+    [isImport ? 'BOE date' : 'SB date', facts.beDate],
+    ['MAWB', facts.mawbNo],
+    ['HAWB', facts.hawbNo],
+    ['Port', facts.port],
+    ['Origin port', facts.originPort],
+    ['Gross weight', facts.grossWeight],
+    ['Chargeable weight', facts.chargeableWeight],
+    ['Packages', facts.packages],
+    ['Assessable value', facts.assessableValue],
+    ['Client', facts.client],
+    ['Cargo type', facts.cargoType],
+  ].filter(([, value]) => value != null && value !== '');
+  const rows = lines
+    .map(
+      (line, index) => `<tr>
+      <td class="num">${index + 1}</td>
+      <td><b>${escapeHtml(line.chargeName)}</b>${line.narration ? `<div class="note">${escapeHtml(line.narration)}</div>` : ''}</td>
+      <td class="num">${amountText(line.amount)}</td>
+      <td class="num">${escapeHtml(line.gst)}%</td>
+      <td class="num">${amountText(line.gstAmount)}</td>
+      <td class="num">${amountText(line.total)}</td>
+    </tr>`,
+    )
+    .join('\n');
+  const title = `Proforma Invoice ${facts.beNo ?? ''} ${facts.beDate ?? ''}`;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${escapeHtml(title)}</title>
+<style>
+  @page { size: A4; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Arial, Helvetica, sans-serif; font-size: 10pt; color: #111; background: #eee; }
+  .toolbar { position: sticky; top: 0; display: flex; gap: 12px; align-items: center; padding: 8px 16px;
+    background: #fff; border-bottom: 1px solid #ccc; font-size: 13px; }
+  .toolbar button { font: inherit; padding: 5px 14px; border: 0; border-radius: 5px; background: #0b5c63; color: #fff;
+    cursor: pointer; }
+  .toolbar span { color: #666; font-size: 12px; }
+  .page { width: 210mm; min-height: 297mm; margin: 12px auto; padding: 12mm; background: #fff; }
+  .head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0b5c63;
+    padding-bottom: 6px; }
+  .company { font-size: 14pt; font-weight: 700; color: #0b5c63; }
+  .address { font-size: 8pt; color: #444; line-height: 1.4; }
+  .doc { text-align: right; }
+  .doc h1 { margin: 0; font-size: 15pt; }
+  .doc div { font-size: 8.5pt; color: #444; }
+  .party { margin: 10px 0 6px; line-height: 1.4; }
+  .party span { color: #555; }
+  .facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px 24px; margin: 6px 0 12px; }
+  .facts div { display: flex; gap: 6px; }
+  .facts span { color: #555; min-width: 110px; }
+  table { width: 100%; border-collapse: collapse; }
+  .lines th, .lines td { border: 1px solid #bbb; padding: 4px 5px; vertical-align: top; text-align: left; }
+  .lines th { background: #e8f1f2; font-size: 9pt; }
+  .lines tfoot td { font-weight: 700; background: #f6f9f9; }
+  .num { text-align: right !important; white-space: nowrap; }
+  .note { font-size: 8.5pt; color: #555; }
+  .desc { margin-top: 10px; font-size: 8.5pt; color: #444; }
+  .sign { margin-top: 28px; text-align: right; font-size: 9pt; }
+  @media print {
+    body { background: #fff; }
+    .toolbar { display: none; }
+    .page { margin: 0; padding: 0; width: auto; min-height: 0; }
+    tr { page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <button type="button" onclick="window.print()">Print</button>
+  <span>Print, or choose "Save as PDF" in the print window.</span>
+</div>
+<div class="page">
+  <div class="head">
+    <div>
+      <div class="company">COMMITTED CARGO CARE LIMITED</div>
+      <div class="address">
+        Corp. Off.: A-406, Road No. 4, Street No. 9, Mahipalpur Extn., New Delhi - 110037<br>
+        Tel.: +91 11 46151111 &nbsp;|&nbsp; contact@committedcargo.com &nbsp;|&nbsp; www.committedgroup.com
+      </div>
+    </div>
+    <div class="doc">
+      <h1>Proforma Invoice</h1>
+      <div>${escapeHtml(todayDmy())}${card ? ` &nbsp;|&nbsp; Rate card #${escapeHtml(card.id)}` : ''}</div>
+    </div>
+  </div>
+  <div class="party">
+    <span>${isImport ? 'Importer' : 'Exporter'}:</span> <b>${escapeHtml(facts.party)}</b><br>
+    ${facts.partyAddress ? escapeHtml(facts.partyAddress) : ''}
+  </div>
+  <div class="facts">
+    ${pairs.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></div>`).join('\n    ')}
+  </div>
+  <table class="lines">
+    <thead><tr><th class="num">#</th><th>Charge</th><th class="num">Amount</th><th class="num">GST %</th><th class="num">GST</th><th class="num">Total</th></tr></thead>
+    <tbody>
+      ${rows}
+    </tbody>
+    <tfoot>
+      <tr><td colspan="2" class="num">Total</td><td class="num">${amountText(total)}</td><td></td><td class="num">${amountText(gst)}</td><td class="num">${amountText(total + gst)}</td></tr>
+      <tr><td colspan="5" class="num">Grand total (Rs)</td><td class="num">${amountText(total + gst)}</td></tr>
+    </tfoot>
+  </table>
+  ${facts.description ? `<div class="desc"><b>Description:</b> ${escapeHtml(facts.description)}</div>` : ''}
+  <div class="sign">For Committed Cargo Care Limited</div>
+</div>
+</body>
+</html>`;
+}

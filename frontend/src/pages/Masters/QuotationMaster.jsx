@@ -30,8 +30,8 @@ import { notify } from '@/components/ui/notify'
 import { useOptions } from '@/hooks/useOptions'
 import { PAGES } from '@/routes/pages'
 import { useAuthStore } from '@/store'
-import { clearApiCache, errorMessage } from '@/utils/axiosInstance'
-import { blobErrorMessage, exportCsv, openBlobInNewTab } from '@/utils/fileDownload'
+import { clearApiCache, errorMessage, prefetchProps } from '@/utils/axiosInstance'
+import { blobErrorMessage, exportCsv, openPrintPage } from '@/utils/fileDownload'
 import { today } from '@/utils/dates'
 import { fetchQuotations, fetchRateCard } from './quotationApi'
 import { dmy, MODE_OPTIONS, TYPE_OPTIONS } from './quotationShared'
@@ -183,7 +183,7 @@ export default function QuotationMaster() {
   const print = async (row) => {
     setPrintingId(row.id)
     try {
-      await openBlobInNewTab(() => fetchRateCard(row.id))
+      await openPrintPage(() => fetchRateCard(row.id))
     } catch (error) {
       notify.error('Rate card not opened', { description: await blobErrorMessage(error) })
     } finally {
@@ -205,6 +205,7 @@ export default function QuotationMaster() {
             size="icon-sm"
             className="tw:text-primary"
             onClick={() => setPopup({ kind: 'view', row })}
+            {...prefetchProps(`${URL}/${row.id}`)}
           />
           <IconButton
             icon={printingId === row.id ? LoaderCircle : Printer}
@@ -223,6 +224,7 @@ export default function QuotationMaster() {
                 size="icon-sm"
                 className="tw:text-primary"
                 onClick={() => setPopup({ kind: 'edit', row })}
+                {...prefetchProps(`${URL}/${row.id}`, `${URL}/options`)}
               />
               <IconButton
                 icon={CopyPlus}
@@ -230,6 +232,7 @@ export default function QuotationMaster() {
                 size="icon-sm"
                 className="tw:text-primary"
                 onClick={() => setPopup({ kind: 'copy', row })}
+                {...prefetchProps(`${URL}/${row.id}`, `${URL}/options`)}
               />
               <ActiveToggle
                 row={{ ...row, name: `#${row.id} ${row.clientName}` }}
@@ -285,7 +288,7 @@ export default function QuotationMaster() {
     <div className="tw:flex tw:min-h-0 tw:w-full tw:flex-1 tw:flex-col tw:gap-2">
       <SectionStrip icon={ReceiptText} title="Quotations" info="Masters · rate cards agreed with each client">
         {canEdit && (
-          <Button variant="default" onClick={() => setPopup({ kind: 'new' })}>
+          <Button variant="default" onClick={() => setPopup({ kind: 'new' })} {...prefetchProps(`${URL}/options`)}>
             <Plus /> New quotation
           </Button>
         )}

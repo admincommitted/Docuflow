@@ -1,4 +1,5 @@
-import axiosInstance from '@/utils/axiosInstance'
+import axiosInstance, { prefetchApi } from '@/utils/axiosInstance'
+import { daysAgo, today } from '@/utils/dates'
 
 /** Shipments of one list: recordType 'import' | 'export', params { mode, from, to, shipmentType, boeType, search, paramField } */
 export async function fetchShipments(recordType, params) {
@@ -137,4 +138,23 @@ export async function fetchConsoleDocsZip(id) {
 export async function fetchConsoleReport(params) {
   const { data } = await axiosInstance.get('/consoles/report', { params, responseType: 'blob' })
   return data
+}
+
+// ---- old Expense Open-Close (bulk, by BE / SB date) ----
+export const defaultExpenseCloseForm = () => ({ from: daysAgo(30), to: today(), action: 'close' })
+
+const expenseCloseUrl = (recordType) => `/operations/expense-close/${recordType}/preview`
+
+// kept in the read cache like other reads (a hover starts it); Confirm sends the count back, so an old count changes nothing
+export async function fetchExpenseClosePreview(recordType, { from, to, action }) {
+  const { data } = await axiosInstance.get(expenseCloseUrl(recordType), { params: { from, to, action } })
+  return data.data
+}
+
+export const prefetchExpenseClosePreview = (recordType, { from, to, action }) =>
+  prefetchApi(expenseCloseUrl(recordType), { from, to, action })
+
+export async function applyExpenseClose(recordType, body) {
+  const { data } = await axiosInstance.post(`/operations/expense-close/${recordType}`, body)
+  return data.data
 }

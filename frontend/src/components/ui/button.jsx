@@ -1,6 +1,7 @@
 import { cva } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 import { Slot } from 'radix-ui'
+import { Hint } from '@/components/ui/hint'
 
 // raised buttons lift a little on hover and sink back when pressed; flat ones (ghost, link, menu bar) only change colour
 const RAISED = ''
@@ -39,10 +40,18 @@ const buttonVariants = cva(
   },
 )
 
-function Button({ className, variant = 'outline', size = 'default', asChild = false, type = 'button', ...props }) {
+/** disabledHint: shown on hover while the button is disabled, to say why and what to do. */
+function Button({
+  className,
+  variant = 'outline',
+  size = 'default',
+  asChild = false,
+  type = 'button',
+  disabledHint,
+  ...props
+}) {
   const Comp = asChild ? Slot.Root : 'button'
-
-  return (
+  const button = (
     <Comp
       data-slot="button"
       data-variant={variant}
@@ -51,6 +60,15 @@ function Button({ className, variant = 'outline', size = 'default', asChild = fa
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />
+  )
+  if (!props.disabled || !disabledHint) return button
+  // a disabled button gets no mouse events, so the hint sits on a wrapper
+  return (
+    <Hint text={disabledHint}>
+      <span className="tw:inline-flex tw:cursor-not-allowed" tabIndex={0}>
+        {button}
+      </span>
+    </Hint>
   )
 }
 

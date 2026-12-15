@@ -1,9 +1,16 @@
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '../../config/database.js';
 import { docsManagement } from '../../db/schema/index.js';
-import { NotFoundError } from '../../core/http/index.js';
-import { physicalPathOf, saveUpload } from '../customs/operation/operation.files.js';
+import { BadRequestError, NotFoundError } from '../../core/http/index.js';
+import {
+  fileStamp,
+  isDocumentFile,
+  oldStyleName,
+  physicalPathOf,
+  saveUpload,
+} from '../customs/operation/operation.files.js';
 import { istNow, stamp } from './common.js';
 
 // Company Documents (old Documents > Upload, /DocsManagement): licences and certificates with their file.
@@ -61,16 +68,14 @@ async function findDocument(id) {
   return row;
 }
 
-const pad = (value) => String(value).padStart(2, '0');
+// the old name: "yyyyMMddHHmmss <file name>" (server time) with special characters made "_"; here to the millisecond
+// and a short random part, so two uploads of the same file name never meet
+const oldFileName = (originalName) => `${fileStamp()}_${randomBytes(2).toString('hex')} ${oldStyleName(originalName)}`;
 
-// the old name: "yyyyMMddHHmmss <file name>" (server time) with * ' " , & # ^ @ / ? % $ ! ~ ( ) : - made "_"
-function oldFileName(originalName) {
-  const now = new Date();
-  const time = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  const base = String(originalName || 'file')
-    .split(/[\\/]/)
-    .pop();
-  return `${time} ${base}`.replace(/[*'",&#^@/?%$!~():\-<>|\\]/g, '_');
+const ONLY_DOCUMENT_FILES = 'Only PDF, image, Word or Excel files.';
+
+function checkDocumentFile(file) {
+  if (file && !isDocumentFile(file.buffer, file.originalname)) throw new BadRequestError(ONLY_DOCUMENT_FILES);
 }
 
 const documentValues = (input) => ({
@@ -85,6 +90,7 @@ const documentValues = (input) => ({
 });
 
 export async function createDocument(input, file, userName) {
+  checkDocumentFile(file);
   const { storedPath } = await saveUpload(FOLDER, file, oldFileName(file.originalname));
   const [created] = await db
     .insert(docsManagement)
@@ -101,6 +107,7 @@ export async function createDocument(input, file, userName) {
 
 /** A new file replaces the link; without one the old file stays (the old update blanked it). */
 export async function updateDocument(id, input, file, userName) {
+  checkDocumentFile(file);
   await findDocument(id);
   const values = { ...documentValues(input), updated: istNow(), updatedBy: userName };
   if (file) values.filePath = (await saveUpload(FOLDER, file, oldFileName(file.originalname))).storedPath;

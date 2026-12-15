@@ -45,12 +45,15 @@ export const BILL_FLAGS = sql`
   MAX(CASE WHEN ex.isApprove = 1 THEN 1 ELSE 0 END) AS hasApproved,
   MAX(CASE WHEN ex.isBilled = 1 THEN 1 ELSE 0 END) AS isBilled`;
 
+// BE / SB no + date are varchar: a parameter sent as nvarchar cannot seek their indexes (a scan, ~0.5 s), so cast it
+export const beKey = (value) => sql`CAST(${value} AS varchar(100))`;
+
 /** the newest Email_Configuration row of a job (BE / SB no + date are not unique there) */
 export const jobShipment = (beNo, beDate) => sql`
   SELECT TOP 1 e.Email_Configuration_Id, e.Record_Type, e.Job_Id, e.ImporterExporter_Name, e.clientName, e.Docket_No,
     e.isApprove, e.instruction, e.Updated
   FROM Email_Configuration e
-  WHERE e.BE_Or_SE_No = ${beNo} AND e.BE_Or_SE_Date = ${beDate}
+  WHERE e.BE_Or_SE_No = ${beKey(beNo)} AND e.BE_Or_SE_Date = ${beKey(beDate)}
   ORDER BY e.Email_Configuration_Id DESC`;
 
 /** the newest bill receipt line of a job (SaveBill adds one per bill; a revised bill keeps its old one) */
@@ -58,7 +61,7 @@ export const latestReceipt = (beNo, beDate) => sql`
   SELECT TOP 1 r.Id, r.BillNo, r.Narration, r.Amount, r.filePath, r.billPerson, r.billUploadDate, r.approveBy,
     r.sendToDispatchDt, r.Charges
   FROM ExpenseDetails r
-  WHERE r.BE_or_SE_No = ${beNo} AND r.BE_or_SE_Date = ${beDate} AND r.Charges IN ${RECEIPT_CHARGES}
+  WHERE r.BE_or_SE_No = ${beKey(beNo)} AND r.BE_or_SE_Date = ${beKey(beDate)} AND r.Charges IN ${RECEIPT_CHARGES}
   ORDER BY r.Id DESC`;
 
 // India time, as the other modules write it

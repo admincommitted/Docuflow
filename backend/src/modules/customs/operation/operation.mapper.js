@@ -46,7 +46,6 @@ export function toShipmentRow(row) {
     docketNo: text(row.Docket_No),
     containerNo: text(row.containerNo),
     status: text(row.boeStatus),
-    currentStatus: text(row.currStatus),
     planningStatus: text(row.planingStatus),
     currentLocation: text(row.currentlocation),
     dsrUser: text(row.updated_by),

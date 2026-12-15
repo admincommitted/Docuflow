@@ -14,7 +14,7 @@ import {
 } from '@/components/ui'
 import { notify } from '@/components/ui/notify'
 import { errorMessage } from '@/utils/axiosInstance'
-import { blobErrorMessage, openBlobInNewTab } from '@/utils/fileDownload'
+import { blobErrorMessage, openPrintPage } from '@/utils/fileDownload'
 import { fetchBill, fetchPrintPage } from './manifestApi'
 
 // Handling bill of a MAWB from the manifest charges (manifestQuotation), as the old Manifest Report "Bill" print.
@@ -50,7 +50,7 @@ export default function BillDialog({ mawbNo, onClose }) {
   const print = async () => {
     setPrinting(true)
     try {
-      await openBlobInNewTab(() => fetchPrintPage(mawbNo, 'bill/print'))
+      await openPrintPage(() => fetchPrintPage(mawbNo, 'bill/print'))
     } catch (error) {
       notify.error('Bill not opened', { description: await blobErrorMessage(error) })
     } finally {

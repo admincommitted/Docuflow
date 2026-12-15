@@ -120,3 +120,22 @@ export const manualShipmentBody = z.object({
   reward: text(100),
   description: text(100),
 });
+
+// old Expense Open-Close: a BE / SB date range of at most a year
+const MAX_EXPENSE_CLOSE_DAYS = 366;
+const expenseCloseFields = z.object({
+  from: isoDate,
+  to: isoDate,
+  action: z.enum(['close', 'open']),
+});
+const checkExpenseCloseRange = (query, context) => {
+  const days = (Date.parse(query.to) - Date.parse(query.from)) / DAY_MS;
+  if (days < 0) context.addIssue({ code: 'custom', path: ['to'], message: 'To date must be after From date' });
+  if (days > MAX_EXPENSE_CLOSE_DAYS) {
+    context.addIssue({ code: 'custom', path: ['to'], message: 'Pick at most one year' });
+  }
+};
+export const expenseCloseQuery = expenseCloseFields.superRefine(checkExpenseCloseRange);
+export const expenseCloseBody = expenseCloseFields
+  .extend({ expected: z.coerce.number().int().min(1, 'Nothing to change in this range') })
+  .superRefine(checkExpenseCloseRange);

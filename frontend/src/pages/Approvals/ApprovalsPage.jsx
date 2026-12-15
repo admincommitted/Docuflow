@@ -7,16 +7,18 @@ import { PAGES } from '@/routes/pages'
 import { useAuthStore } from '@/store'
 import { fetchApprovalCounts } from './approvalsApi'
 import AccountsTab from './AccountsTab'
+import BillingTab from './BillingTab'
 import BillsTab from './BillsTab'
 import ExpensesTab from './ExpensesTab'
 
 // Work Queue (old Expense Approval Pending / Approved / Rejected + Bill Approval Pending / Approved / Revised / Bulk +
-// Break bulk bill approval + Account Expense Shipment / Expense History):
+// Break bulk bill approval + Account Expense Shipment / Expense History + Billing Unbilled Docket / Bulk / Close Work):
 // one page, a tab per kind, shown only with its page key. The tab is in the address (/approvals/accounts).
 const TABS = [
   { value: 'expenses', label: 'Expenses', page: PAGES.approvalExpense, countKeys: ['expenses'], Element: ExpensesTab },
   { value: 'bills', label: 'Bills', page: PAGES.approvalBill, countKeys: ['bills', 'consoleBills'], Element: BillsTab },
   { value: 'accounts', label: 'Accounts', page: PAGES.accountPay, countKeys: ['accounts'], Element: AccountsTab },
+  { value: 'billing', label: 'Billing', page: PAGES.billing, countKeys: ['billing'], Element: BillingTab },
 ]
 
 export default function ApprovalsPage() {
@@ -45,7 +47,7 @@ export default function ApprovalsPage() {
   const { Element } = current
   return (
     <div className="tw:flex tw:min-h-0 tw:w-full tw:flex-1 tw:flex-col tw:gap-2">
-      <SectionStrip icon={BadgeCheck} title="Work Queue" info="Approvals and payments">
+      <SectionStrip icon={BadgeCheck} title="Work Queue" info="Approvals, payments and billing">
         <Tabs value={current.value} onValueChange={(value) => navigate(`/approvals/${value}`)}>
           <TabsList>
             {allowed.map((item) => {

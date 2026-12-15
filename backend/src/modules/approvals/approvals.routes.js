@@ -1,13 +1,18 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { ApiResponse } from '../../core/http/index.js';
-import { id, optionalId, optionalIsoDate, requiredText, text } from '../../core/validation/index.js';
+import { ApiResponse, ForbiddenError } from '../../core/http/index.js';
+import { id, jsonOf, optionalId, optionalIsoDate, requiredText, text } from '../../core/validation/index.js';
 import { requirePage } from '../../middlewares/auth.middleware.js';
 import { validate } from '../../middlewares/validate.middleware.js';
 import { PAGES } from '../auth/permissions.js';
+import { requireRecordTypePage } from '../customs/operation/operation.access.js';
+import { sendStoredFile } from '../customs/operation/operation.files.js';
 import * as accounts from './approvals.accounts.js';
+import * as billing from './approvals.billing.js';
+import * as quotation from './approvals.quotation.js';
 import * as actions from './approvals.actions.js';
 import * as consoleBills from './approvals.console.js';
+import { exportWorkQueue } from './approvals.export.js';
 import * as lists from './approvals.service.js';
 
 /**
@@ -19,6 +24,9 @@ const router = Router();
 const expenseApprover = requirePage(PAGES.approvalExpense);
 const billApprover = requirePage(PAGES.approvalBill);
 const accountsUser = requirePage(PAGES.accountPay);
+const billingUser = requirePage(PAGES.billing);
+// the bill approver may check a bill against the rate card too
+const quotationReader = requirePage(PAGES.billing, PAGES.approvalBill);
 
 const listQuery = (statuses, defaultStatus = 'pending') =>
   z
@@ -39,6 +47,20 @@ const listQuery = (statuses, defaultStatus = 'pending') =>
       message: 'From date is after the to date',
       path: ['from'],
     });
+
+const accountsQuery = listQuery(['toPay', 'paid', 'all'], 'toPay').and(
+  z.object({ charge: text(100), dateBy: z.enum(['be', 'sent', 'paid']).default('be') }),
+);
+
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const istToday = () => new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+/** The tab's list as Excel: every row of the filters; file work-queue-<tab>-<yyyy-mm-dd>.xlsx */
+const sendExcel =
+  (kind, fileKind = kind) =>
+  async (req, res) => {
+    const buffer = await exportWorkQueue(kind, req.valid.query);
+    res.attachment(`work-queue-${fileKind}-${istToday()}.xlsx`).type(XLSX_TYPE).send(buffer);
+  };
 
 const jobParams = z.object({ recordType: z.enum(['import', 'export']), id });
 const lineIds = z.array(id).min(1).max(500);
@@ -69,26 +91,30 @@ const payIds = z.preprocess(
 );
 const payBody = z.object({ ids: payIds, transactionNo: requiredText(100, 'Transaction no') });
 
-router.get('/counts', requirePage(PAGES.approvalExpense, PAGES.approvalBill, PAGES.accountPay), async (req, res) => {
-  const pages = req.user.pages;
-  ApiResponse.success(
-    res,
-    await lists.pendingCounts({
-      expenses: pages.includes(PAGES.approvalExpense),
-      bills: pages.includes(PAGES.approvalBill),
-      accounts: pages.includes(PAGES.accountPay),
-    }),
-  );
-});
-
 router.get(
-  '/accounts',
-  accountsUser,
-  validate({ query: listQuery(['toPay', 'paid', 'all'], 'toPay') }),
+  '/counts',
+  requirePage(PAGES.approvalExpense, PAGES.approvalBill, PAGES.accountPay, PAGES.billing),
   async (req, res) => {
-    ApiResponse.success(res, await accounts.listAccountJobs(req.valid.query));
+    const pages = req.user.pages;
+    ApiResponse.success(
+      res,
+      await lists.pendingCounts({
+        expenses: pages.includes(PAGES.approvalExpense),
+        bills: pages.includes(PAGES.approvalBill),
+        accounts: pages.includes(PAGES.accountPay),
+        billing: pages.includes(PAGES.billing),
+      }),
+    );
   },
 );
+
+router.get('/accounts', accountsUser, validate({ query: accountsQuery }), async (req, res) => {
+  ApiResponse.success(res, await accounts.listAccountJobs(req.valid.query));
+});
+router.get('/accounts/export', accountsUser, validate({ query: accountsQuery }), sendExcel('accounts'));
+router.get('/accounts/charges', accountsUser, async (req, res) => {
+  ApiResponse.success(res, await accounts.chargeOptions());
+});
 router.post(
   '/accounts/:recordType/:id/pay',
   accountsUser,
@@ -97,6 +123,7 @@ router.post(
   async (req, res) => {
     const { recordType, id: shipmentId } = req.valid.params;
     const result = await accounts.payLines(recordType, shipmentId, req.valid.body, req.file, req.user.name);
+    billing.clearBillingCache();
     ApiResponse.success(res, result, `${result.paid} line(s) paid`);
   },
 );
@@ -118,6 +145,17 @@ router.get(
   },
 );
 
+const expenseQuery = listQuery(['pending', 'approved', 'rejected', 'all']);
+const billQuery = listQuery(['pending', 'approved', 'revised', 'all']);
+router.get('/expenses/export', expenseApprover, validate({ query: expenseQuery }), sendExcel('expenses'));
+router.get('/bills/export', billApprover, validate({ query: billQuery }), sendExcel('bills'));
+router.get(
+  '/console-bills/export',
+  billApprover,
+  validate({ query: billQuery }),
+  sendExcel('console-bills', 'break-bulk-bills'),
+);
+
 const job = '/:recordType/:id';
 
 router.post(
@@ -127,6 +165,7 @@ router.post(
   async (req, res) => {
     const { recordType, id: shipmentId } = req.valid.params;
     const result = await actions.approveExpenseLines(recordType, shipmentId, req.valid.body, req.user.name);
+    billing.clearBillingCache();
     ApiResponse.success(res, result, `${result.approved} line(s) approved`);
   },
 );
@@ -137,12 +176,15 @@ router.post(
   async (req, res) => {
     const { recordType, id: shipmentId } = req.valid.params;
     const result = await actions.rejectExpenseLines(recordType, shipmentId, req.valid.body, req.user.name);
+    billing.clearBillingCache();
     ApiResponse.success(res, result, `${result.rejected} line(s) rejected`);
   },
 );
 router.post(`/bills${job}/approve`, billApprover, validate({ params: jobParams }), async (req, res) => {
   const { recordType, id: shipmentId } = req.valid.params;
-  ApiResponse.success(res, await actions.approveBill(recordType, shipmentId, req.user.name), 'Bill approved');
+  const result = await actions.approveBill(recordType, shipmentId, req.user.name);
+  billing.clearBillingCache();
+  ApiResponse.success(res, result, 'Bill approved');
 });
 router.post(
   `/bills${job}/revise`,
@@ -151,12 +193,14 @@ router.post(
   async (req, res) => {
     const { recordType, id: shipmentId } = req.valid.params;
     const result = await actions.reviseBill(recordType, shipmentId, req.valid.body.instruction, req.user.name);
+    billing.clearBillingCache();
     ApiResponse.success(res, result, 'Bill sent back to billing');
   },
 );
 
 router.post('/bills/bulk-approve', billApprover, validate({ body: bulkApproveBody }), async (req, res) => {
   const result = await actions.bulkApproveBills(req.valid.body.items, req.user.name);
+  billing.clearBillingCache();
   ApiResponse.success(res, result, `${result.approved.length} bill(s) approved, ${result.failed.length} not`);
 });
 
@@ -169,8 +213,7 @@ router.get(
   },
 );
 router.get('/console-bills/:id/bill-file', billApprover, validate({ params: consoleParams }), async (req, res) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.sendFile(await consoleBills.consoleBillFile(req.valid.params.id));
+  await sendStoredFile(res, await consoleBills.consoleBillFile(req.valid.params.id));
 });
 router.post('/console-bills/:id/approve', billApprover, validate({ params: consoleParams }), async (req, res) => {
   ApiResponse.success(res, await consoleBills.approveConsoleBill(req.valid.params.id, req.user.name), 'Bill approved');
@@ -183,6 +226,170 @@ router.post(
     const { id: shipmentId } = req.valid.params;
     const result = await consoleBills.reviseConsoleBill(shipmentId, req.valid.body.instruction, req.user.name);
     ApiResponse.success(res, result, 'Bill sent back to billing');
+  },
+);
+
+// ---------- Billing ----------
+const billingFilters = z
+  .object({
+    search: text(100),
+    branch: z
+      .string()
+      .trim()
+      .max(10)
+      .regex(/^[A-Za-z]*$/, 'Branch is letters only')
+      .optional()
+      .transform((value) => value?.toUpperCase() || null),
+    division: z
+      .enum(['AI', 'AE', 'SI', 'SE', ''])
+      .optional()
+      .transform((value) => value || null),
+    party: text(200),
+    // no start date: the last 60 days (the tab's default); an older start reads every job since then
+    from: optionalIsoDate.transform((value) => value || billing.billingDefaultFrom()),
+    to: optionalIsoDate,
+  })
+  .refine((query) => !query.from || !query.to || query.from <= query.to, {
+    message: 'From date is after the to date',
+    path: ['from'],
+  });
+const billingListQuery = billingFilters.and(
+  z.object({
+    status: z.enum([...billing.BILLING_STATUSES, 'all']).default('unbilled'),
+    refresh: z
+      .enum(['1', ''])
+      .optional()
+      .transform((value) => value === '1'),
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(10).max(200).default(25),
+  }),
+);
+const jobItems = z
+  .array(z.object({ recordType: z.enum(['import', 'export']), id }))
+  .min(1, 'Tick the jobs first')
+  .max(200);
+const amountText = z
+  .string({ error: 'Amount is required' })
+  .trim()
+  .regex(/^\d{1,10}(\.\d{1,2})?$/, 'Amount must be a number with up to 2 decimals')
+  .refine((value) => Number(value) > 0, 'Amount must be more than 0');
+const yes = z
+  .enum(['true', 'false', '1', '0'])
+  .optional()
+  .transform((value) => value === 'true' || value === '1');
+// closeExpense: with sendNow, an open expense filling is closed first (same transaction)
+const billBody = z.object({
+  billNo: requiredText(100, 'Bill no'),
+  amount: amountText,
+  sendNow: yes,
+  closeExpense: yes,
+});
+const bulkBillBody = billBody.extend({ items: jsonOf(jobItems), from: optionalIsoDate, to: optionalIsoDate });
+const proformaQuery = z.object({
+  keys: z
+    .string()
+    .trim()
+    .max(4000)
+    .transform((value) => value.split(',').filter(Boolean)),
+});
+
+router.get('/billing', billingUser, validate({ query: billingListQuery }), async (req, res) => {
+  ApiResponse.success(res, await billing.listBillingJobs(req.valid.query));
+});
+router.get('/billing/export', billingUser, validate({ query: billingListQuery }), sendExcel('billing'));
+router.get('/billing/counts', billingUser, validate({ query: billingFilters }), async (req, res) => {
+  ApiResponse.success(res, await billing.billingCounts(req.valid.query));
+});
+router.get('/billing/options', billingUser, validate({ query: billingFilters }), async (req, res) => {
+  ApiResponse.success(res, await billing.billingOptions(req.valid.query));
+});
+router.post(
+  '/billing/:recordType/:id/bill',
+  billingUser,
+  accounts.accountFileUpload,
+  validate({ params: jobParams, body: billBody }),
+  async (req, res) => {
+    const { recordType, id: shipmentId } = req.valid.params;
+    assertCanClose(req, [recordType]);
+    const result = await billing.makeBill(recordType, shipmentId, req.valid.body, req.file, req.user.name);
+    const message = result.closed
+      ? 'Expenses closed, bill made and sent for approval'
+      : result.sent
+        ? 'Bill made and sent for approval'
+        : 'Bill made';
+    ApiResponse.success(res, result, message);
+  },
+);
+router.post('/billing/:recordType/:id/send', billingUser, validate({ params: jobParams }), async (req, res) => {
+  const { recordType, id: shipmentId } = req.valid.params;
+  ApiResponse.success(res, await billing.sendBillForApproval(recordType, shipmentId), 'Bill sent for approval');
+});
+// Expense Filling: close the expense filling (the record type's page, as its own close) and send the bill, at once
+router.post(
+  '/billing/:recordType/:id/close-and-send',
+  billingUser,
+  requireRecordTypePage,
+  validate({ params: jobParams }),
+  async (req, res) => {
+    const { recordType, id: shipmentId } = req.valid.params;
+    const result = await billing.closeAndSendBill(recordType, shipmentId);
+    ApiResponse.success(
+      res,
+      result,
+      result.closed ? 'Expenses closed and bill sent for approval' : 'Bill sent for approval',
+    );
+  },
+);
+router.post('/billing/send', billingUser, validate({ body: z.object({ items: jobItems }) }), async (req, res) => {
+  const result = await billing.sendBillsForApproval(req.valid.body.items);
+  ApiResponse.success(res, result, `${result.sent.length} bill(s) sent for approval, ${result.failed.length} not`);
+});
+router.post(
+  '/billing/bulk/mark',
+  billingUser,
+  validate({ body: z.object({ items: jobItems, marked: z.boolean() }) }),
+  async (req, res) => {
+    const { items, marked } = req.valid.body;
+    const result = await billing.setBulkMark(items, marked);
+    ApiResponse.success(res, result, marked ? `${result.jobs} job(s) marked for bulk` : `Bulk mark taken off`);
+  },
+);
+router.post(
+  '/billing/bulk/bill',
+  billingUser,
+  accounts.accountFileUpload,
+  validate({ body: bulkBillBody }),
+  async (req, res) => {
+    const { items, ...input } = req.valid.body;
+    assertCanClose(
+      req,
+      items.map((item) => item.recordType),
+    );
+    const result = await billing.bulkBill(items, input, req.file, req.user.name);
+    ApiResponse.success(res, result, `Bulk bill made for ${result.jobs} job(s)`);
+  },
+);
+/** closing an expense filling with a bill needs the record type's page, as the filling's own close button */
+function assertCanClose(req, recordTypes) {
+  const { sendNow, closeExpense } = req.valid.body;
+  if (!sendNow || !closeExpense) return;
+  const page = { import: PAGES.importOperation, export: PAGES.exportOperation };
+  if (recordTypes.some((type) => !req.user.pages?.includes(page[type]))) {
+    throw new ForbiddenError('You cannot close this expense filling. Make the bill without sending it.');
+  }
+}
+
+router.get('/billing/:recordType/:id/quotation', quotationReader, validate({ params: jobParams }), async (req, res) => {
+  const { recordType, id: shipmentId } = req.valid.params;
+  ApiResponse.success(res, await quotation.jobQuotation(recordType, shipmentId));
+});
+router.get(
+  '/billing/:recordType/:id/proforma',
+  quotationReader,
+  validate({ params: jobParams, query: proformaQuery }),
+  async (req, res) => {
+    const { recordType, id: shipmentId } = req.valid.params;
+    res.type('text/html').send(await quotation.proforma(recordType, shipmentId, req.valid.query.keys));
   },
 );
 

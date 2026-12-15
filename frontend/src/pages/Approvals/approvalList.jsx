@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Eraser, FolderOpen, ListFilter, LoaderCircle, RefreshCw, Search } from 'lucide-react'
+import { Eraser, FileSpreadsheet, FolderOpen, ListFilter, LoaderCircle, RefreshCw, Search } from 'lucide-react'
 import {
   Badge,
   Button,
   DataTable,
   DateInput,
   FormField,
+  Hint,
   IconButton,
   Input,
   Pagination,
@@ -17,9 +18,11 @@ import {
 import { notify } from '@/components/ui/notify'
 import { useApiRefresh } from '@/hooks/useApiRefresh'
 import { useOptions } from '@/hooks/useOptions'
-import { clearApiCache, errorMessage, prefetchApi } from '@/utils/axiosInstance'
+import { clearApiCache, errorMessage, prefetchApi, prefetchProps } from '@/utils/axiosInstance'
+import { today } from '@/utils/dates'
+import { blobErrorMessage, saveBlob } from '@/utils/fileDownload'
 import { saveJobNav } from '@/pages/Expense/jobNav'
-import { fetchApprovalList } from './approvalsApi'
+import { CHARGE_OPTIONS_URL, fetchApprovalExcel, fetchApprovalList, fetchChargeOptions } from './approvalsApi'
 
 // Shared parts of the Expenses and Bills tabs: the list loader (server pages, last filters kept per tab in
 // sessionStorage), the filter card and the table card.
@@ -44,13 +47,17 @@ export const blankFilters = (status = 'pending') => ({
   search: '',
   recordType: '',
   expenseById: '',
+  charge: '',
+  dateBy: 'be',
   from: '',
   to: '',
 })
 
 const requestParams = ({ source: _source, ...filters }) =>
   Object.fromEntries(
-    Object.entries({ ...filters, search: filters.search.trim() }).filter(([, value]) => value !== '' && value != null),
+    Object.entries({ ...filters, search: (filters.search || '').trim() }).filter(
+      ([, value]) => value !== '' && value != null,
+    ),
   )
 
 /** the list address: the Bills tab reads break bulk (console) bills with Source = Break bulk */
@@ -67,13 +74,13 @@ function readSaved(kind) {
 }
 
 /**
- * kind: 'expenses' | 'bills' | 'accounts'. Loads one server page with the applied filters; Search applies the form's
- * filters. defaultStatus: the Status a new / cleared list starts with.
+ * kind: 'expenses' | 'bills' | 'accounts' | 'billing'. Loads one server page with the applied filters; Search applies the
+ * form's filters. defaultStatus: the Status a new / cleared list starts with; makeBlank(status): a tab's own blank filters.
  */
-export function useApprovalList(kind, defaultStatus = 'pending') {
+export function useApprovalList(kind, defaultStatus = 'pending', makeBlank = blankFilters) {
   const [saved] = useState(() => readSaved(kind))
-  const [filters, setFilters] = useState(() => saved?.filters || blankFilters(defaultStatus))
-  const [applied, setApplied] = useState(() => saved?.filters || blankFilters(defaultStatus))
+  const [filters, setFilters] = useState(() => saved?.filters || makeBlank(defaultStatus))
+  const [applied, setApplied] = useState(() => saved?.filters || makeBlank(defaultStatus))
   const [page, setPage] = useState(saved?.page || 1)
   const [pageSize, setPageSize] = useState(saved?.pageSize || DEFAULT_PAGE_SIZE)
   const [result, setResult] = useState({ rows: [], total: 0 })
@@ -112,16 +119,17 @@ export function useApprovalList(kind, defaultStatus = 'pending') {
   }, [])
 
   const clear = useCallback(() => {
-    setFilters(blankFilters(defaultStatus))
-    setApplied(blankFilters(defaultStatus))
+    setFilters(makeBlank(defaultStatus))
+    setApplied(makeBlank(defaultStatus))
     setPage(1)
-  }, [defaultStatus])
+  }, [defaultStatus, makeBlank])
 
   const reload = useCallback(() => setVersion((value) => value + 1), [])
   // kept data shown at once was fetched again in the background and changed: show the new rows
   useApiRefresh('/approvals/', reload)
 
   return {
+    kind,
     filters,
     setFilters,
     applied,
@@ -140,13 +148,50 @@ export function useApprovalList(kind, defaultStatus = 'pending') {
   }
 }
 
+/** The charge names, loaded when the pointer / focus first reaches the Charge filter (or a charge is already set). */
+function useChargeOptions(preload) {
+  const [options, setOptions] = useState([])
+  const [asked, setAsked] = useState(false)
+  const load = useCallback(() => setAsked(true), [])
+  useEffect(() => {
+    if (!asked && !preload) return
+    let live = true
+    const read = async () => {
+      try {
+        const loaded = await fetchChargeOptions()
+        if (live) setOptions(loaded)
+      } catch (error) {
+        if (live) notify.error('Charges not loaded', { description: errorMessage(error) })
+      }
+    }
+    read()
+    return () => {
+      live = false
+    }
+  }, [asked, preload])
+  // the GET starts on hover / focus (prefetchProps); the list then reads it from the same call
+  const props = Object.fromEntries(
+    Object.entries(prefetchProps(CHARGE_OPTIONS_URL)).map(([event, start]) => [
+      event,
+      () => {
+        start()
+        load()
+      },
+    ]),
+  )
+  return { options, props }
+}
+
 /**
  * statuses: [{ value, label }]; withExpenseBy adds the "Expense by" user filter (expenses tab); sources: [{ value,
- * label }] adds the Source select (bills tab), which applies at once.
+ * label }] adds the Source select (bills tab), which applies at once; dateBys: [{ value, label }] adds "Date by" and
+ * withCharge the Charge filter (accounts tab).
  */
-export function ApprovalFilters({ list, statuses, withExpenseBy, sources }) {
+export function ApprovalFilters({ list, statuses, withExpenseBy, sources, dateBys, withCharge }) {
   const users = useOptions('users')
   const { filters, setFilters, search, clear, loading } = list
+  const charges = useChargeOptions(Boolean(withCharge && filters.charge))
+  const dateLabel = dateBys?.find((option) => option.value === (filters.dateBy || 'be'))?.label
   const set = (name) => (value) => setFilters((current) => ({ ...current, [name]: value ?? '' }))
 
   const isConsole = filters.source === 'console'
@@ -203,7 +248,27 @@ export function ApprovalFilters({ list, statuses, withExpenseBy, sources }) {
           />
         </FormField>
       )}
-      <FormField label={isConsole ? 'Shipment date from' : 'BE / SB date from'} className="tw:w-28">
+      {withCharge && (
+        <FormField label="Charge" className="tw:w-44">
+          <div {...charges.props}>
+            <SearchSelect
+              options={charges.options}
+              value={filters.charge}
+              onValueChange={set('charge')}
+              placeholder="All charges"
+            />
+          </div>
+        </FormField>
+      )}
+      {dateBys && (
+        <FormField label="Date by" className="tw:w-32">
+          <SelectBox options={dateBys} value={filters.dateBy || 'be'} onValueChange={set('dateBy')} />
+        </FormField>
+      )}
+      <FormField
+        label={dateBys ? `${dateLabel} from` : isConsole ? 'Shipment date from' : 'BE / SB date from'}
+        className="tw:w-28"
+      >
         <DateInput value={filters.from} onValueChange={set('from')} maxDate={filters.to || undefined} />
       </FormField>
       <FormField label="To" className="tw:w-28">
@@ -229,6 +294,21 @@ const SKELETON_ROWS = 8
  */
 export function ApprovalTable({ list, columns, noun, emptyText, toolbar, selection }) {
   const { result, loading, page, pageSize, setPage, setPageSize, reload } = list
+  const [exporting, setExporting] = useState(false)
+
+  // every row of the applied filters, not only this page
+  const downloadExcel = async () => {
+    const kind = listKind(list.kind, list.applied)
+    const fileKind = kind === 'console-bills' ? 'break-bulk-bills' : kind
+    setExporting(true)
+    try {
+      saveBlob(await fetchApprovalExcel(kind, requestParams(list.applied)), `work-queue-${fileKind}-${today()}.xlsx`)
+    } catch (error) {
+      notify.error('Excel not downloaded', { description: await blobErrorMessage(error) })
+    } finally {
+      setExporting(false)
+    }
+  }
   const [quickFilter, setQuickFilter] = useState('')
 
   // quick filter over the rows already shown (any column's text); S.No keeps the row's place on the page
@@ -259,11 +339,23 @@ export function ApprovalTable({ list, columns, noun, emptyText, toolbar, selecti
           {result.total.toLocaleString('en-IN')} {noun}
         </Badge>
         {toolbar}
+        <Hint
+          text={
+            result.total
+              ? `All ${result.total.toLocaleString('en-IN')} ${noun} of these filters`
+              : 'Nothing to export: no rows for these filters'
+          }
+        >
+          <span className="tw:ml-auto tw:inline-flex">
+            <Button variant="success" onClick={downloadExcel} disabled={exporting || !result.total}>
+              {exporting ? <LoaderCircle className="tw:animate-spin" /> : <FileSpreadsheet />} Excel
+            </Button>
+          </span>
+        </Hint>
         <IconButton
           icon={RefreshCw}
           label="Reload"
           variant="outline"
-          className="tw:ml-auto"
           iconClassName={loading ? 'tw:animate-spin' : ''}
           disabled={loading}
           onClick={() => {

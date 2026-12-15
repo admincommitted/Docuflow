@@ -16,10 +16,14 @@ export const API_REFRESHED_EVENT = 'docuflow:api-refreshed'
 // call clearApiCache(). Files (blob), login calls and calls made with { cache: false } are never kept.
 const cache = new Map()
 const inFlight = new Map()
+// bumped by every write: a read that started before a write may carry old data, so it is not kept, nor joined
+let generation = 0
 
 /** Forgets every kept read call (Refresh buttons, logout). */
 export function clearApiCache() {
+  generation += 1
   cache.clear()
+  inFlight.clear()
 }
 
 function keep(key, response) {
@@ -31,12 +35,15 @@ function keep(key, response) {
 function withCache(adapter, instance) {
   const fetchOnce = (key, config) => {
     if (inFlight.has(key)) return inFlight.get(key)
+    const startedIn = generation
     const request = adapter(config)
       .then((response) => {
-        if (response.status >= 200 && response.status < 300) keep(key, response)
+        if (response.status >= 200 && response.status < 300 && startedIn === generation) keep(key, response)
         return response
       })
-      .finally(() => inFlight.delete(key))
+      .finally(() => {
+        if (inFlight.get(key) === request) inFlight.delete(key)
+      })
     inFlight.set(key, request)
     return request
   }
@@ -44,10 +51,16 @@ function withCache(adapter, instance) {
   return async (config) => {
     const method = String(config.method || 'get').toLowerCase()
     if (method !== 'get') {
+      generation += 1
       cache.clear()
-      const response = await adapter(config)
-      cache.clear()
-      return response
+      inFlight.clear()
+      try {
+        return await adapter(config)
+      } finally {
+        generation += 1
+        cache.clear()
+        inFlight.clear()
+      }
     }
     const cacheable = config.cache !== false && config.responseType !== 'blob' && !config.url?.startsWith('/auth/')
     if (!cacheable) return adapter(config)
@@ -104,10 +117,16 @@ export function prefetchApi(url, params) {
   axiosInstance.get(url, { params }).catch(() => {})
 }
 
+/** Props for a button/link: start loading these GETs on hover, focus or touch, so the click shows them at once. */
+export function prefetchProps(...urls) {
+  const start = () => urls.forEach((url) => prefetchApi(url))
+  return { onMouseEnter: start, onFocus: start, onTouchStart: start }
+}
+
 /** The server's own message ({ error } / { message }) when it sent one, else the network text. */
 export const errorMessage = (error) =>
   error.response?.data?.error ||
   error.response?.data?.message ||
-  (error.code === 'ECONNABORTED' ? 'The server did not answer in time - please try again' : error.message)
+  (error.code === 'ECONNABORTED' ? 'This is taking too long. Please try again.' : error.message)
 
 export default axiosInstance

@@ -9,7 +9,8 @@ import * as service from './review.service.js';
 
 /** /api/dsr: Review (open DSRs: status update, close) and Close DSR (closed DSRs: history, reopen). */
 const router = Router();
-const canRead = requirePage(PAGES.dsrReview, PAGES.dsrClose);
+const canRead = requirePage(PAGES.dsrReview, PAGES.dsrClose, PAGES.dsrPlan);
+const canPlan = requirePage(PAGES.dsrPlan);
 const canReview = requirePage(PAGES.dsrReview);
 const canReopen = requirePage(PAGES.dsrClose);
 
@@ -37,6 +38,7 @@ const listQuery = z
     from: optionalIsoDate,
     to: optionalIsoDate,
     priority: flag,
+    planned: z.enum(['all', 'mine', 'others', 'none']).catch('all'),
   })
   .refine((query) => !query.from || !query.to || query.from <= query.to, {
     message: 'From date is after the to date',
@@ -54,11 +56,19 @@ const statusBody = z.object({
 
 const closeBody = z.object({ force: z.boolean().default(false) });
 
+const idsBody = z.object({
+  ids: z
+    .array(id)
+    .min(1, 'Tick at least one row')
+    .max(200, 'Tick at most 200 rows at a time')
+    .transform((ids) => [...new Set(ids)]),
+});
+
 // /reports/... and /checklist/... belong to other routers: only a number is a DSR id here
 const numericId = (req, res, next) => (/^\d+$/.test(req.params.id) ? next() : next('route'));
 
 const sendExcel = (open) => async (req, res) => {
-  const { buffer, count, capped } = await service.exportDsr(open, req.valid.query);
+  const { buffer, count, capped } = await service.exportDsr(open, req.valid.query, req.user.id);
   res
     .set('X-Row-Count', String(count))
     .set('X-Capped', capped ? '1' : '0')
@@ -68,13 +78,23 @@ const sendExcel = (open) => async (req, res) => {
 };
 
 router.get('/open', canRead, validate({ query: listQuery }), async (req, res) => {
-  ApiResponse.success(res, await service.listDsr(true, req.valid.query));
+  ApiResponse.success(res, await service.listDsr(true, req.valid.query, req.user.id));
 });
 router.get('/closed', canRead, validate({ query: listQuery }), async (req, res) => {
-  ApiResponse.success(res, await service.listDsr(false, req.valid.query));
+  ApiResponse.success(res, await service.listDsr(false, req.valid.query, req.user.id));
 });
 router.get('/open/export', canRead, validate({ query: listQuery }), sendExcel(true));
 router.get('/closed/export', canRead, validate({ query: listQuery }), sendExcel(false));
+
+// old Operation Status: "Plan" puts ticked open DSRs in the user's planning basket, "Return" sends them back
+router.post('/plan', canPlan, validate({ body: idsBody }), async (req, res) => {
+  const result = await service.planDsr(req.valid.body.ids, req.user);
+  ApiResponse.success(res, result, `${result.count} planned`);
+});
+router.post('/return', canPlan, validate({ body: idsBody }), async (req, res) => {
+  const result = await service.returnDsr(req.valid.body.ids, req.user);
+  ApiResponse.success(res, result, `${result.count} returned`);
+});
 
 router.get('/:id/history', numericId, canRead, validate({ params: idParams }), async (req, res) => {
   ApiResponse.success(res, await service.historyOf(req.valid.params.id));

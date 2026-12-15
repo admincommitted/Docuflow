@@ -56,14 +56,25 @@ const toRow = (row) => ({
   hasExpense: Boolean(row.lineCount) || row.isExpenseFilled === true,
 });
 
-// old console documents: ShippingDocs.Email_Configuration_Id = console id AND BE_or_SE_No = its shipment no
+// old console documents: ShippingDocs.Email_Configuration_Id = console id AND BE_or_SE_No = its shipment no. ShippingDocs
+// has only its primary key: the database reads the rows of these ids (one cheap IN list) and the pairs are matched here,
+// as SQL compares text (case and trailing spaces ignored).
+const sameNo = (stored, beNo) =>
+  stored != null && beNo != null && stored.replace(/ +$/, '').toUpperCase() === beNo.replace(/ +$/, '').toUpperCase();
+
 const docsOfSql = (rows) => {
-  const old = rows.map((row) => sql`(sd.Email_Configuration_Id = ${row.id} AND sd.BE_or_SE_No = ${row.beNo})`);
+  const ids = rows.map((row) => sql`${row.id}`);
   const markers = rows.map((row) => sql`CAST(${consoleDocsMarker(row.id)} AS varchar(100))`);
   return sql`
-    (sd.Email_Configuration_Id IS NULL AND sd.BE_or_SE_No IN (${sql.join(markers, sql`, `)}))
-    OR ${sql.join(old, sql` OR `)}`;
+    sd.Email_Configuration_Id IN (${sql.join(ids, sql`, `)})
+    OR (sd.Email_Configuration_Id IS NULL AND sd.BE_or_SE_No IN (${sql.join(markers, sql`, `)}))`;
 };
+
+/** Whether a ShippingDocs row (shipmentId, beNo) is a document of this console. */
+const isDocOf = (row, doc) =>
+  doc.shipmentId == null
+    ? sameNo(doc.beNo, consoleDocsMarker(row.id))
+    : Number(doc.shipmentId) === row.id && sameNo(doc.beNo, row.beNo);
 
 async function docCounts(rows) {
   if (!rows.length) return new Map();
@@ -73,12 +84,10 @@ async function docCounts(rows) {
     GROUP BY sd.Email_Configuration_Id, sd.BE_or_SE_No`);
   const byConsole = new Map();
   for (const row of rows) {
-    const n = counts
-      .filter((count) =>
-        count.shipmentId == null ? count.beNo === consoleDocsMarker(row.id) : Number(count.shipmentId) === row.id,
-      )
-      .reduce((sum, count) => sum + count.n, 0);
-    byConsole.set(row.id, n);
+    byConsole.set(
+      row.id,
+      counts.filter((count) => isDocOf(row, count)).reduce((sum, count) => sum + count.n, 0),
+    );
   }
   return byConsole;
 }
@@ -118,7 +127,7 @@ async function partyName(clientId) {
 /** MAWB (+ HAWB) that is also a BE job or another console: a warning only, the old page never checked. */
 export async function duplicateWarnings(body, exceptId = null) {
   const mawb = sql`CAST(${body.mawbNo} AS varchar(100))`;
-  const hawb = body.hawbNo ? sql`AND e.HAWB_No = ${body.hawbNo}` : sql``;
+  const hawb = body.hawbNo ? sql`AND e.HAWB_No = CAST(${body.hawbNo} AS varchar(100))` : sql``;
   const consoleHawb = body.hawbNo ? sql`AND c.HAWB_No = CAST(${body.hawbNo} AS varchar(200))` : sql``;
   const [jobs, consoles] = await Promise.all([
     execObjects(sql`
@@ -203,11 +212,13 @@ export async function updateConsole(id, body, userName) {
 
 async function docsOf(id) {
   const row = consoleFacts(await consoleOf(id));
-  return execObjects(sql`
+  const docs = await execObjects(sql`
     SELECT sd.docsId, sd.Docs_Name AS name, sd.Docs_Url AS path, CONVERT(varchar(16), sd.Created, 120) AS created,
-      CASE WHEN sd.Email_Configuration_Id IS NULL THEN 0 ELSE 1 END AS isOld
+      CASE WHEN sd.Email_Configuration_Id IS NULL THEN 0 ELSE 1 END AS isOld,
+      sd.Email_Configuration_Id AS shipmentId, sd.BE_or_SE_No AS beNo
     FROM ShippingDocs sd WHERE ${docsOfSql([row])}
     ORDER BY sd.docsId`);
+  return docs.filter((doc) => isDocOf(row, doc));
 }
 
 export async function listDocs(id) {

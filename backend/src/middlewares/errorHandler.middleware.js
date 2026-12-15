@@ -14,7 +14,10 @@ function answerFor(error, reference) {
   if (status < 500) return { status, body: { success: false, error: error.message || 'Bad request' } };
   return {
     status,
-    body: { success: false, error: `Server error (ref ${reference}). If it repeats, tell the admin this reference.` },
+    body: {
+      success: false,
+      error: `Something went wrong (ref ${reference}). If it repeats, tell the admin this reference.`,
+    },
   };
 }
 

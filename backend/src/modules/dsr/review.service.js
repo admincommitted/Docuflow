@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import { sql } from 'drizzle-orm';
 import { db } from '../../config/database.js';
 import { BadRequestError, NotFoundError } from '../../core/http/index.js';
+import { isFullAccess } from '../auth/permissions.js';
 
 // Review (open DSRs) and Close DSR (closed DSRs). The old SPs (openDSRReportStatus 9 s, closeDSRReportStatus 7 s) copied
 // every row into a temp table; here one paged query + one COUNT with the same WHERE, only the shown columns.
@@ -25,9 +26,22 @@ const SEARCH_COLUMNS = {
 
 const likeText = (value) => `%${value.replace(/[[%_]/g, '[$&]')}%`;
 
-function whereOf(open, filters) {
+// old Operation Status: planingStatus NULL / 'Pending' = can be planned, 'Planing' = planned by fieldUserId, 'Out' =
+// done (set by the final status step). Only DSRs of the last 6 months could be planned or returned.
+const PLANNED = sql`df.planingStatus = 'Planing'`;
+const NOT_PLANNED = sql`(df.planingStatus IS NULL OR df.planingStatus = 'Pending')`;
+const IN_PLAN_WINDOW = sql`(TRY_CAST(df.boeFilled AS date) >= DATEADD(MONTH, -6, CAST(${IST_NOW} AS date))
+  OR df.created >= DATEADD(MONTH, -6, CAST(${IST_NOW} AS date)))`;
+
+const PLANNED_FILTERS = {
+  mine: (userId) => sql`${PLANNED} AND df.fieldUserId = ${userId}`,
+  others: (userId) => sql`${PLANNED} AND (df.fieldUserId IS NULL OR df.fieldUserId <> ${userId})`,
+  none: () => NOT_PLANNED,
+};
+
+function whereOf(open, filters, userId) {
   const parts = [open ? sql`df.status = 1` : sql`df.status = 0`];
-  const { search, searchIn, createdBy, recordType, clientId, statusStep, from, to, priority } = filters;
+  const { search, searchIn, createdBy, recordType, clientId, statusStep, from, to, priority, planned } = filters;
   if (search) {
     // a varchar pattern: an nvarchar parameter makes SQL Server convert every row (5x slower on 485k rows)
     const pattern = sql`CAST(${likeText(search)} AS varchar(220))`;
@@ -48,6 +62,7 @@ function whereOf(open, filters) {
   if (clientId) parts.push(sql`df.clientId = ${clientId}`);
   if (statusStep != null) parts.push(sql`df.statusCounter = ${statusStep}`);
   if (priority) parts.push(sql`df.isPriorityPlan = 1`);
+  if (PLANNED_FILTERS[planned]) parts.push(PLANNED_FILTERS[planned](userId));
   // open: the day the DSR was made; closed: the last change (closing sets it), else the day it was made
   const dateColumn = open ? sql`df.created` : sql`COALESCE(df.updated, df.created)`;
   if (from) parts.push(sql`${dateColumn} >= ${from}`);
@@ -67,7 +82,13 @@ const ROW_COLUMNS = sql`
   DATEDIFF(DAY, df.created, COALESCE(${RELEASE_DATE}, CASE WHEN df.status = 0 THEN CAST(df.updated AS date) END, CAST(${IST_NOW} AS date))) AS totalDays,
   CONVERT(varchar(16), df.created, 120) AS created, df.created_by AS createdBy,
   CONVERT(varchar(16), df.updated, 120) AS updated, df.updated_by AS updatedBy,
-  CAST(ISNULL(df.isPriorityPlan, 0) AS bit) AS isPriority, RIGHT(df.currStatus, 400) AS historyTail`;
+  CAST(ISNULL(df.isPriorityPlan, 0) AS bit) AS isPriority, RIGHT(df.currStatus, 400) AS historyTail,
+  CASE WHEN ${PLANNED} THEN df.fieldUserId END AS plannedById,
+  CASE WHEN ${PLANNED} THEN COALESCE(pu.user_name, 'User ' + CAST(df.fieldUserId AS varchar(12))) END AS plannedBy,
+  CAST(CASE WHEN df.status = 1 AND ${IN_PLAN_WINDOW} THEN 1 ELSE 0 END AS bit) AS inPlanWindow`;
+
+const ROW_FROM = sql`dsrForm df LEFT JOIN clients c ON c.client_id = df.clientId
+  LEFT JOIN users pu ON pu.user_id = df.fieldUserId`;
 
 const STAMP_AT_END = /(\d{2}-\d{2}-\d{4} \d{1,2}:\d{2} ?[AP]M)$/i;
 const UPDATED_BY = /\(Up\. By ([^)]*)\)\s*$/i;
@@ -92,17 +113,18 @@ function shapeRow({ historyTail, ...row }) {
     ...row,
     id: Number(row.id),
     isPriority: Boolean(row.isPriority),
+    inPlanWindow: Boolean(row.inPlanWindow),
     lastUpdate: entries.length ? parseEntry(entries[entries.length - 1]) : null,
   };
 }
 
-export async function listDsr(open, filters) {
+export async function listDsr(open, filters, userId) {
   const { page, pageSize } = filters;
-  const where = whereOf(open, filters);
+  const where = whereOf(open, filters, userId);
   const [rows, [{ total }]] = await Promise.all([
     execObjects(sql`
       SELECT ${ROW_COLUMNS}
-      FROM dsrForm df LEFT JOIN clients c ON c.client_id = df.clientId
+      FROM ${ROW_FROM}
       WHERE ${where}
       ORDER BY df.id DESC
       OFFSET ${(page - 1) * pageSize} ROWS FETCH NEXT ${pageSize} ROWS ONLY`),
@@ -125,6 +147,7 @@ const EXCEL_COLUMNS = {
     ['Last update on', (row) => row.lastUpdate?.at, 20],
     ['Total days', 'totalDays', 10],
     ['Priority', (row) => (row.isPriority ? 'Yes' : ''), 8],
+    ['Planned by', 'plannedBy', 18],
     ['Docket', 'trackingId', 14],
     ['MAWB', 'mawb', 16],
     ['HAWB', 'hawb', 16],
@@ -157,11 +180,11 @@ const EXCEL_COLUMNS = {
 };
 
 /** Every row the filters find (up to EXPORT_LIMIT), as an .xlsx buffer. */
-export async function exportDsr(open, filters) {
+export async function exportDsr(open, filters, userId) {
   const rows = await execObjects(sql`
     SELECT TOP (${EXPORT_LIMIT + 1}) ${ROW_COLUMNS}
-    FROM dsrForm df LEFT JOIN clients c ON c.client_id = df.clientId
-    WHERE ${whereOf(open, filters)}
+    FROM ${ROW_FROM}
+    WHERE ${whereOf(open, filters, userId)}
     ORDER BY df.id DESC`);
   const capped = rows.length > EXPORT_LIMIT;
   const shown = rows.slice(0, EXPORT_LIMIT).map(shapeRow);
@@ -306,4 +329,59 @@ export async function reopenDsr(id, userName) {
       updated = ${IST_NOW}, updated_by = ${userName}
     WHERE id = ${id}`);
   return { reopened: true };
+}
+
+const idList = (ids) =>
+  sql.join(
+    ids.map((value) => sql`${value}`),
+    sql`, `,
+  );
+
+/**
+ * Old setOperationStatusDsrToPlaning / returnOperationStatusDsrFromPlaning (one UPDATE per id, in one transaction), as
+ * one UPDATE with the guards in its WHERE: when any ticked row may not change, nothing changes.
+ */
+async function changePlanning(ids, setColumns, guard, refusal) {
+  const [result] = await execObjects(sql`
+    BEGIN TRY
+      BEGIN TRANSACTION;
+      UPDATE df SET ${setColumns}
+      FROM dsrForm df
+      WHERE df.id IN (${idList(ids)}) AND df.status = 1 AND ${IN_PLAN_WINDOW} AND ${guard};
+      DECLARE @changed INT = @@ROWCOUNT;
+      IF @changed <> ${ids.length} ROLLBACK TRANSACTION; ELSE COMMIT TRANSACTION;
+      SELECT @changed AS changed;
+    END TRY
+    BEGIN CATCH
+      IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+      THROW;
+    END CATCH`);
+  if (result?.changed !== ids.length) {
+    const blocked = ids.length - (result?.changed ?? 0);
+    throw new BadRequestError(`${refusal} (${blocked} of ${ids.length} ticked rows). Nothing was changed.`);
+  }
+  return { count: ids.length };
+}
+
+/** The ticked rows go to the user's planning basket (old "Submit for planning"). */
+export function planDsr(ids, user) {
+  return changePlanning(
+    ids,
+    sql`fieldUserId = ${user.id}, sendToPlaningDt = ${IST_NOW}, planingStatus = 'Planing'`,
+    NOT_PLANNED,
+    'Only open DSRs of the last 6 months that are not planned yet can be planned',
+  );
+}
+
+/** Old "Return": back to 'Pending' (fieldUserId stays, as before). Only your own rows, unless ADMIN / DIRECTOR. */
+export function returnDsr(ids, user) {
+  const anyone = isFullAccess({ designation: '', accessRole: (user.roles || []).join(',') });
+  return changePlanning(
+    ids,
+    sql`planingStatus = 'Pending', sendToPendingPlanDt = ${IST_NOW}`,
+    anyone ? PLANNED : sql`${PLANNED} AND df.fieldUserId = ${user.id}`,
+    anyone
+      ? 'Only planned open DSRs of the last 6 months can be returned'
+      : 'Only DSRs you planned (open, last 6 months) can be returned',
+  );
 }

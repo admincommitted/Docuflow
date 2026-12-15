@@ -2,6 +2,7 @@ import path from 'node:path';
 import { ZipArchive } from 'archiver';
 import { ApiResponse } from '../../../core/http/index.js';
 import * as actions from './operation.actions.service.js';
+import * as expenseClose from './operation.expenseClose.service.js';
 import * as manual from './operation.manual.service.js';
 import * as operationService from './operation.service.js';
 import { airportLabelsPdf } from './barcodeLabel.js';
@@ -105,4 +106,16 @@ export async function challan(req, res) {
   const { recordType, id } = req.valid.params;
   const { html, fileName } = await manual.challanHtml(recordType, id);
   res.attachment(fileName).type('text/html').send(html);
+}
+
+export async function previewExpenseClose(req, res) {
+  const { params, query } = req.valid;
+  ApiResponse.success(res, await expenseClose.previewExpenseClose(params.recordType, query));
+}
+
+export async function applyExpenseClose(req, res) {
+  const { params, body } = req.valid;
+  const result = await expenseClose.applyExpenseClose(params.recordType, body);
+  const verb = body.action === 'close' ? 'closed' : 'opened';
+  ApiResponse.success(res, result, `${result.jobs} jobs ${verb} for expenses`);
 }

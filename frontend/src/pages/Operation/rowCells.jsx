@@ -19,7 +19,8 @@ import { FileButton, Hint, IconButton } from '@/components/ui'
 import { notify } from '@/components/ui/notify'
 import { cn } from '@/lib/utils'
 import { errorMessage } from '@/utils/axiosInstance'
-import { blobErrorMessage, openBlobInNewTab, saveBlob } from '@/utils/fileDownload'
+import { blobErrorMessage, openBlobInNewTab, openPrintPage, saveBlob } from '@/utils/fileDownload'
+import { preloadFilling } from '@/pages/Expense/preloadFilling'
 import { BOE_TYPE_OPTIONS } from './operationConfig'
 import { fetchChallan, fetchDocument, fetchSupportingZip, uploadDocket, uploadSupportingDocs } from './operationApi'
 
@@ -32,7 +33,7 @@ export function InfoCell({ row, recordType, canDelete, canMakeConsole, onAction 
   // delivery challan: an HTML page (two copies on A4) that opens in a new tab, ready to print
   const printChallan = async () => {
     try {
-      await openBlobInNewTab(() => fetchChallan(recordType, row.id))
+      await openPrintPage(() => fetchChallan(recordType, row.id))
     } catch (error) {
       notify.error('Challan not opened', { description: await blobErrorMessage(error) })
     }
@@ -258,6 +259,9 @@ export function ExpenseCell({ row, recordType, hasExpense = row.hasExpense }) {
       <Hint text="Open expense filling">
         <Link
           to={`/expense-filling?type=${recordType}&id=${row.id}`}
+          onMouseEnter={() => preloadFilling(recordType, row.id)}
+          onFocus={() => preloadFilling(recordType, row.id)}
+          onTouchStart={() => preloadFilling(recordType, row.id)}
           className="tw:text-[12px] tw:font-medium tw:text-primary tw:underline-offset-2 tw:hover:underline"
         >
           Filling

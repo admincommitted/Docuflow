@@ -6,6 +6,7 @@ import { requirePage } from '../../middlewares/auth.middleware.js';
 import { validate } from '../../middlewares/validate.middleware.js';
 import { jsonOf, optionalIsoDate, requiredText, text } from '../../core/validation/index.js';
 import { PAGES } from '../auth/permissions.js';
+import { sendStoredFile } from '../customs/operation/operation.files.js';
 import * as service from './companyDocs.service.js';
 import { idParams } from './masters.validation.js';
 
@@ -58,8 +59,7 @@ router.delete('/:id', canEdit, validate({ params: idParams }), async (req, res) 
 });
 router.get('/:id/file', canView, validate({ params: idParams }), async (req, res) => {
   const { fullPath } = await service.documentFile(req.valid.params.id);
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.sendFile(fullPath);
+  await sendStoredFile(res, fullPath);
 });
 
 export default router;

@@ -5,8 +5,15 @@ import { emailConfiguration } from '../../../db/schema/index.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../../core/http/index.js';
 import { PAGES } from '../../auth/permissions.js';
 import { billSummaryOf } from '../../approvals/approvals.actions.js';
+import { BILL_FLAGS, BILL_STATE, beKey } from '../../approvals/approvals.sql.js';
 import { RECORD_TYPES } from '../operation/operation.constants.js';
-import { physicalPathOf, removeStoredFiles, saveUpload } from '../operation/operation.files.js';
+import {
+  isReceiptFile,
+  oldStyleName,
+  physicalPathOf,
+  removeStoredFiles,
+  saveUpload,
+} from '../operation/operation.files.js';
 import * as consoleExpense from './expense.console.js';
 
 // Expense Filling (old /ExpenseFile/ExpenseForm) on the old stored procedures. The approval e-mails are not sent.
@@ -98,6 +105,7 @@ export async function expenseFileOf(recordTypeKey, id, user) {
     canApproveExpense: pages.includes(PAGES.approvalExpense),
     canApproveBill: pages.includes(PAGES.approvalBill),
     canPay: pages.includes(PAGES.accountPay),
+    canBill: pages.includes(PAGES.billing),
     bill,
     shipment: {
       id,
@@ -149,15 +157,39 @@ export async function expenseFileOf(recordTypeKey, id, user) {
   };
 }
 
+const CLOSED_MESSAGE = 'The expense filling is closed. Open it again first.';
+const BILL_SENT_MESSAGE = {
+  pending: 'The bill of this job waits for approval. Its expenses cannot be changed now.',
+  approved: 'The bill of this job is approved. Its expenses cannot be changed now.',
+};
+
+// lines change only while the filling is open and no bill waits for approval or is approved (the old SPs never check)
+async function requireOpenFilling(beNo, beDate) {
+  const [row] = await execObjects(sql`
+    SELECT e.isClose, ${BILL_STATE} AS state
+    FROM (SELECT ${BILL_FLAGS} FROM ExpenseDetails ex
+      WHERE ex.BE_or_SE_No = ${beKey(beNo)} AND ex.BE_or_SE_Date = ${beKey(beDate)}) j
+    OUTER APPLY (
+      SELECT TOP 1 e1.isClose, e1.isApprove, e1.instruction FROM Email_Configuration e1
+      WHERE e1.BE_Or_SE_No = ${beKey(beNo)} AND e1.BE_Or_SE_Date = ${beKey(beDate)}
+      ORDER BY e1.Email_Configuration_Id DESC) e`);
+  if (flag(row?.isClose)) throw new ConflictError(CLOSED_MESSAGE);
+  if (BILL_SENT_MESSAGE[row?.state]) throw new ConflictError(BILL_SENT_MESSAGE[row.state]);
+}
+
+const ONLY_RECEIPT_FILES = 'Only PDF or image files.';
+
 /** Old saveToServer: receipt to ExpenseDocs, UpdateEmailContainerDetails, then SaveAllDoc. */
 export async function addExpense(recordTypeKey, id, line, file, userName) {
+  if (file && !isReceiptFile(file.buffer)) throw new BadRequestError(ONLY_RECEIPT_FILES);
   if (recordTypeKey === 'console') return consoleExpense.addConsoleExpense(id, line, () => fileOf(file), userName);
   const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
-  const receipt = await fileOf(file);
+  await requireOpenFilling(beNo, beDate);
   const [charge] = await execObjects(sql`
     SELECT Charge_id, Charge_name, approveByDirector, will_Direct_Snd_Frm_Exp_To_Bill
     FROM Charges WHERE Charge_id = ${line.chargeId}`);
   if (!charge) throw new BadRequestError('Unknown charge');
+  const receipt = await fileOf(file);
 
   const now = istNow();
   let row = { status: '1', isValid: line.directorApproval ? false : true, isPayed: false, isBilled: false };
@@ -184,43 +216,53 @@ export async function addExpense(recordTypeKey, id, line, file, userName) {
     audit = { ...audit, updated: now, sendToAccountDt: now, updatedBy: userName };
   }
 
-  await execObjects(sql`EXEC UpdateEmailContainerDetails
-    @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}, @chargableWT = ${line.chargableWT},
-    @containerType = ${line.containerType}, @containerSize = ${line.containerSize},
-    @nosOfContainer = ${line.nosOfContainer}, @containerNo = ${line.containerNo},
-    @clearanceType = ${line.clearanceType}, @Docket_No = ${line.docketNo}, @cargoTypeId = ${line.cargoTypeId},
-    @clientId = ${line.clientId}, @clientName = ${line.clientName}, @subClientId = ${line.subClientId},
-    @subClientName = ${line.subClientName}, @fileById = ${line.fileById}, @fileByName = ${line.fileByName}`);
+  let saved = false;
+  try {
+    await execObjects(sql`EXEC UpdateEmailContainerDetails
+      @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}, @chargableWT = ${line.chargableWT},
+      @containerType = ${line.containerType}, @containerSize = ${line.containerSize},
+      @nosOfContainer = ${line.nosOfContainer}, @containerNo = ${line.containerNo},
+      @clearanceType = ${line.clearanceType}, @Docket_No = ${line.docketNo}, @cargoTypeId = ${line.cargoTypeId},
+      @clientId = ${line.clientId}, @clientName = ${line.clientName}, @subClientId = ${line.subClientId},
+      @subClientName = ${line.subClientName}, @fileById = ${line.fileById}, @fileByName = ${line.fileByName}`);
 
-  await execObjects(sql`EXEC SaveAllDoc
-    @charge_id = ${charge.Charge_id}, @expenseById = ${line.expenseById ?? 0}, @partyName = ${line.clientName},
-    @Docket_No = ${line.docketNo}, @BE_or_SE_No = ${beNo}, @BE_or_SE_Date = ${beDate},
-    @Charges = ${charge.Charge_name}, @Narration = ${line.narration}, @Amount = ${line.amount},
-    @Type = ${'Expense'}, @Paymode = ${line.paymode}, @fileDate = ${line.date},
-    @fileName = ${receipt.name}, @filePath = ${receipt.storedPath}, @operationPerson = ${userName},
-    @idDocUploaded = ${true}, @isBilled = ${row.isBilled}, @isValid = ${row.isValid}, @status = ${row.status},
-    @Created = ${now}, @saveExpenseDt = ${now}, @isPayed = ${row.isPayed}, @sendToBillDt = ${audit.sendToBillDt},
-    @accountPerson = ${audit.accountPerson}, @accountReceipt = ${audit.accountReceipt}, @updated = ${audit.updated},
-    @sendToAccountDt = ${audit.sendToAccountDt}, @updatedBy = ${audit.updatedBy}`);
+    // SaveAllDoc catches its own errors and answers Result 0
+    const [result] = await execObjects(sql`EXEC SaveAllDoc
+      @charge_id = ${charge.Charge_id}, @expenseById = ${line.expenseById ?? 0}, @partyName = ${line.clientName},
+      @Docket_No = ${line.docketNo}, @BE_or_SE_No = ${beNo}, @BE_or_SE_Date = ${beDate},
+      @Charges = ${charge.Charge_name}, @Narration = ${line.narration}, @Amount = ${line.amount},
+      @Type = ${'Expense'}, @Paymode = ${line.paymode}, @fileDate = ${line.date},
+      @fileName = ${receipt.name}, @filePath = ${receipt.storedPath}, @operationPerson = ${userName},
+      @idDocUploaded = ${true}, @isBilled = ${row.isBilled}, @isValid = ${row.isValid}, @status = ${row.status},
+      @Created = ${now}, @saveExpenseDt = ${now}, @isPayed = ${row.isPayed}, @sendToBillDt = ${audit.sendToBillDt},
+      @accountPerson = ${audit.accountPerson}, @accountReceipt = ${audit.accountReceipt}, @updated = ${audit.updated},
+      @sendToAccountDt = ${audit.sendToAccountDt}, @updatedBy = ${audit.updatedBy}`);
+    saved = result?.Result !== 0;
+  } finally {
+    if (!saved) await removeStoredFiles([receipt.storedPath]).catch(() => {});
+  }
+  if (!saved) throw new ConflictError('The expense was not saved. Please try again.');
 
   return { stage: stageOf(row) };
 }
 
 async function fileOf(file) {
   if (!file) return { name: '', storedPath: '#' };
+  if (!isReceiptFile(file.buffer)) throw new BadRequestError(ONLY_RECEIPT_FILES);
   // the old name: <stamp>_<name> with special characters made "_"
-  const cleaned = file.originalname.replace(/[*'",&#^@/?%$!~():\\+-]/g, '_');
   const stamp = new Date(Date.now() + 330 * 60 * 1000).toISOString().replace(/\D/g, '').slice(0, 17);
-  return saveUpload('ExpenseDocs', file, `${stamp}_${cleaned}`);
+  return saveUpload('ExpenseDocs', file, `${stamp}_${oldStyleName(file.originalname)}`);
 }
 
 export async function deleteExpense(recordTypeKey, id, expenseId) {
   if (recordTypeKey === 'console') return consoleExpense.deleteConsoleExpense(id, expenseId);
   const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
   const [row] = await execObjects(sql`
-    SELECT status, filePath FROM ExpenseDetails WHERE Id = ${expenseId} AND BE_or_SE_No = ${beNo} AND BE_or_SE_Date = ${beDate}`);
+    SELECT status, filePath FROM ExpenseDetails
+    WHERE Id = ${expenseId} AND BE_or_SE_No = ${beKey(beNo)} AND BE_or_SE_Date = ${beKey(beDate)}`);
   if (!row) throw new NotFoundError('Expense line not found');
   if (String(row.status) !== '1') throw new ConflictError('This line is already sent on and cannot be deleted here');
+  await requireOpenFilling(beNo, beDate);
   await execObjects(sql`EXEC delete_Saved_Expense_Row_By_Id @expenseId = ${expenseId}`);
   await removeStoredFiles([row.filePath]);
 }
@@ -229,6 +271,7 @@ export async function sendForApproval(recordTypeKey, id, docketNo, userName) {
   if (recordTypeKey === 'console') throw new BadRequestError('Console expenses are not sent for approval.');
   const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
   if (!docketNo) throw new BadRequestError('Fill the docket no first');
+  await requireOpenFilling(beNo, beDate);
   const now = istNow();
   await execObjects(sql`EXEC sentTO_Approval_and_Account
     @BE_or_SE_No = ${beNo}, @BE_or_SE_Date = ${beDate}, @Docket_No = ${docketNo}, @operationPerson = ${userName},

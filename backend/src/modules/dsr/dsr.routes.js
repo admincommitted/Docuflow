@@ -13,14 +13,18 @@ import reportRoutes from './report.routes.js';
 
 /** /api/dsr - the DSR page: Checklist, Review, Close DSR, DSR Report. Each tab checks its own page key. */
 const router = Router();
-const anyDsrTab = requirePage(PAGES.dsrChecklist, PAGES.dsrReview, PAGES.dsrClose, PAGES.dsrReport);
+const anyDsrTab = requirePage(PAGES.dsrChecklist, PAGES.dsrReview, PAGES.dsrClose, PAGES.dsrReport, PAGES.dsrPlan);
 
 const recordTypeQuery = z.object({ recordType: z.enum(['Import', 'Export']) });
 
 /** The status steps of a record type (statusSegment), in order: the Status list of the form and the update popup. */
 router.get('/statuses', anyDsrTab, validate({ query: recordTypeQuery }), async (req, res) => {
   const rows = await db
-    .select({ step: statusSegment.statusStep, text: statusSegment.statusDesc, section: statusSegment.statusSectionStep })
+    .select({
+      step: statusSegment.statusStep,
+      text: statusSegment.statusDesc,
+      section: statusSegment.statusSectionStep,
+    })
     .from(statusSegment)
     .where(eq(statusSegment.recordType, req.valid.query.recordType))
     .orderBy(asc(statusSegment.statusStep));
@@ -34,7 +38,10 @@ router.get('/users', anyDsrTab, async (req, res) => {
     .from(dsrForm)
     .where(and(isNotNull(dsrForm.createdBy), ne(dsrForm.createdBy, '')))
     .orderBy(asc(dsrForm.createdBy));
-  ApiResponse.success(res, rows.map((row) => row.name));
+  ApiResponse.success(
+    res,
+    rows.map((row) => row.name),
+  );
 });
 
 router.use('/checklist', checklistRoutes);

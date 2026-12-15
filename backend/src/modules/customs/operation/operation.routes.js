@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import multer from 'multer';
+import { requirePage } from '../../../middlewares/auth.middleware.js';
 import { validate } from '../../../middlewares/validate.middleware.js';
+import { PAGES } from '../../auth/permissions.js';
 import { requireRecordTypePage } from './operation.access.js';
 import * as controller from './operation.controller.js';
 import {
@@ -9,6 +11,8 @@ import {
   clientAddressQuery,
   detailsBody,
   documentParams,
+  expenseCloseBody,
+  expenseCloseQuery,
   listQuery,
   manualShipmentBody,
   recordTypeParams,
@@ -28,6 +32,21 @@ const forRow = [requireRecordTypePage, validate({ params: rowParams })];
 router.get('/airline', validate({ query: airlineQuery }), controller.airline);
 router.get('/client-addresses', validate({ query: clientAddressQuery }), controller.clientAddresses);
 router.get('/excel-template', controller.excelTemplate);
+
+// old Miscellaneous > Expense Open-Close (ADMIN / DIRECTOR + page key expense-bulk-close)
+const canBulkClose = requirePage(PAGES.expenseBulkClose);
+router.get(
+  '/expense-close/:recordType/preview',
+  canBulkClose,
+  validate({ params: recordTypeParams, query: expenseCloseQuery }),
+  controller.previewExpenseClose,
+);
+router.post(
+  '/expense-close/:recordType',
+  canBulkClose,
+  validate({ params: recordTypeParams, body: expenseCloseBody }),
+  controller.applyExpenseClose,
+);
 
 router.get(
   list,

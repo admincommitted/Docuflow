@@ -10,6 +10,7 @@ import {
   IST_NOW_TEXT,
   LINE_PENDING,
   RECEIPT_CHARGES,
+  beKey,
   jobShipment,
   latestReceipt,
 } from './approvals.sql.js';
@@ -75,7 +76,7 @@ const NOT_PENDING_MESSAGE = {
 async function pendingLinesOf(beNo, beDate, ids) {
   const rows = await execObjects(sql`
     SELECT Id, Charges, Amount, status, isValid, isPayed, isBilled FROM ExpenseDetails
-    WHERE BE_or_SE_No = ${beNo} AND BE_or_SE_Date = ${beDate} AND Id IN (${idList(ids)})`);
+    WHERE BE_or_SE_No = ${beKey(beNo)} AND BE_or_SE_Date = ${beKey(beDate)} AND Id IN (${idList(ids)})`);
   if (rows.length !== ids.length) throw new NotFoundError('Expense line not found on this shipment');
   for (const row of rows) {
     const state = lineState(row);
@@ -87,7 +88,7 @@ async function pendingLinesOf(beNo, beDate, ids) {
 async function allPendingIds(beNo, beDate) {
   const rows = await execObjects(sql`
     SELECT ex.Id FROM ExpenseDetails ex
-    WHERE ex.BE_or_SE_No = ${beNo} AND ex.BE_or_SE_Date = ${beDate} AND ${LINE_PENDING}`);
+    WHERE ex.BE_or_SE_No = ${beKey(beNo)} AND ex.BE_or_SE_Date = ${beKey(beDate)} AND ${LINE_PENDING}`);
   return rows.map((row) => row.Id);
 }
 
@@ -105,11 +106,11 @@ export async function approveExpenseLines(recordTypeKey, id, { ids, note }, user
     sql`UPDATE ex SET isValid = 1, status = '0', isValidDesc = ${note || ''}, updated = ${IST_NOW_TEXT},
         approveBy = ${userName}
       FROM ExpenseDetails ex
-      WHERE ex.Id IN (${idList(lineIds)}) AND ex.BE_or_SE_No = ${beNo} AND ex.BE_or_SE_Date = ${beDate}
+      WHERE ex.Id IN (${idList(lineIds)}) AND ex.BE_or_SE_No = ${beKey(beNo)} AND ex.BE_or_SE_Date = ${beKey(beDate)}
         AND ${LINE_PENDING};`,
     lineIds.length,
     sql`UPDATE Email_Configuration SET isValid = 1, Updated = ${IST_NOW}
-      WHERE BE_Or_SE_No = ${beNo} AND BE_Or_SE_Date = ${beDate};`,
+      WHERE BE_Or_SE_No = ${beKey(beNo)} AND BE_Or_SE_Date = ${beKey(beDate)};`,
   );
   if (!ok) throw new ConflictError(CHANGED_MEANWHILE);
   return { approved: lineIds.length };
@@ -124,7 +125,7 @@ export async function rejectExpenseLines(recordTypeKey, id, { ids, reason }, use
     sql`UPDATE ex SET isValid = 0, status = '2', isValidDesc = ${reason}, updated = ${IST_NOW_TEXT},
         approveBy = ${userName}
       FROM ExpenseDetails ex
-      WHERE ex.Id IN (${idList(lineIds)}) AND ex.BE_or_SE_No = ${beNo} AND ex.BE_or_SE_Date = ${beDate}
+      WHERE ex.Id IN (${idList(lineIds)}) AND ex.BE_or_SE_No = ${beKey(beNo)} AND ex.BE_or_SE_Date = ${beKey(beDate)}
         AND ${LINE_PENDING};`,
     lineIds.length,
   );
@@ -135,14 +136,17 @@ export async function rejectExpenseLines(recordTypeKey, id, { ids, reason }, use
 async function billStateOf(beNo, beDate) {
   const [row] = await execObjects(sql`
     SELECT ${BILL_STATE} AS state, e.instruction, e.isApprove, j.isSent, j.hasApproved, j.isBilled
-    FROM (SELECT ${BILL_FLAGS} FROM ExpenseDetails ex WHERE ex.BE_or_SE_No = ${beNo} AND ex.BE_or_SE_Date = ${beDate}) j
+    FROM (SELECT ${BILL_FLAGS} FROM ExpenseDetails ex
+      WHERE ex.BE_or_SE_No = ${beKey(beNo)} AND ex.BE_or_SE_Date = ${beKey(beDate)}) j
     OUTER APPLY (${jobShipment(beNo, beDate)}) e`);
   return row;
 }
 
 /**
  * The bill card of the Expense Filling page: null when the job has no bill. state: billed (not sent for approval),
- * pending (waits for the director), approved, revised (sent back to billing with an instruction).
+ * pending (waits for the director), approved, revised (sent back to billing with an instruction), or null when a
+ * receipt is there but no bill state (e.g. sent back by the old app without an instruction): the Billing tab lists that
+ * job as unbilled, so here too it is billed again.
  */
 export async function billSummaryOf(beNo, beDate) {
   const [[receipt], stateRow] = await Promise.all([
@@ -153,7 +157,7 @@ export async function billSummaryOf(beNo, beDate) {
   if (!receipt && !state) return null;
   const filePath = text(receipt?.filePath);
   return {
-    state: state || 'billed',
+    state,
     receiptId: receipt?.Id ?? null,
     billNo: text(receipt?.BillNo) || text(receipt?.Narration),
     amount: text(receipt?.Amount),
@@ -167,12 +171,60 @@ export async function billSummaryOf(beNo, beDate) {
   };
 }
 
-async function requireWaitingBill(beNo, beDate) {
-  const row = await billStateOf(beNo, beDate);
-  if (row?.state !== 'pending') {
-    const now = { approved: 'already approved', revised: 'sent back to billing', billed: 'not sent for approval yet' };
-    throw new ConflictError(`This bill is ${now[row?.state] || 'not made yet'}`);
+const NOT_WAITING = {
+  approved: 'already approved',
+  revised: 'sent back to billing',
+  billed: 'not sent for approval yet',
+};
+
+/**
+ * A director's action on a bill that waits for approval. The state is read again inside the transaction under update
+ * locks on the job's lines and shipment row, so an approve and a revise of the same bill (or two approves) run one
+ * after the other and the second one finds the bill no longer waiting. Nothing is kept unless the lines of countWhere
+ * are there (at least one) and the update changed exactly those.
+ */
+async function actOnWaitingBill(beNo, beDate, { countWhere, update, after }) {
+  const [result] = await execObjects(sql`
+    SET XACT_ABORT ON;
+    DECLARE @ok bit = 0, @state varchar(20), @expected int = 0, @changed int = 0;
+    BEGIN TRY
+      BEGIN TRANSACTION;
+      SELECT @state = ${BILL_STATE}
+      FROM (SELECT ${BILL_FLAGS} FROM ExpenseDetails ex WITH (UPDLOCK)
+        WHERE ex.BE_or_SE_No = ${beKey(beNo)} AND ex.BE_or_SE_Date = ${beKey(beDate)}) j
+      OUTER APPLY (
+        SELECT TOP 1 e1.isApprove, e1.instruction FROM Email_Configuration e1 WITH (UPDLOCK)
+        WHERE e1.BE_Or_SE_No = ${beKey(beNo)} AND e1.BE_Or_SE_Date = ${beKey(beDate)}
+        ORDER BY e1.Email_Configuration_Id DESC) e;
+      IF @state = 'pending'
+      BEGIN
+        SELECT @expected = COUNT(*) FROM ExpenseDetails ex
+        WHERE ex.BE_or_SE_No = ${beKey(beNo)} AND ex.BE_or_SE_Date = ${beKey(beDate)} AND ${countWhere};
+        IF @expected > 0
+        BEGIN
+          ${update}
+          SET @changed = @@ROWCOUNT;
+        END
+      END
+      IF @expected > 0 AND @changed = @expected
+      BEGIN
+        ${after}
+        COMMIT TRANSACTION;
+        SET @ok = 1;
+      END
+      ELSE ROLLBACK TRANSACTION;
+    END TRY
+    BEGIN CATCH
+      IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+      THROW;
+    END CATCH
+    SELECT @ok AS ok, @state AS state, @expected AS lines;`);
+  if (result?.ok) return result.lines;
+  if (result?.state !== 'pending') {
+    throw new ConflictError(`This bill is ${NOT_WAITING[result?.state] || 'not made yet'}`);
   }
+  if (!result.lines) throw new ConflictError('This bill has no billed line to approve. Reload and try again.');
+  throw new ConflictError(CHANGED_MEANWHILE);
 }
 
 /**
@@ -187,20 +239,17 @@ export async function approveBill(recordTypeKey, id, userName) {
 }
 
 async function approveJobBill(beNo, beDate, userName) {
-  await requireWaitingBill(beNo, beDate);
-  const [{ lines }] = await execObjects(sql`
-    SELECT COUNT(*) AS lines FROM ExpenseDetails
-    WHERE BE_or_SE_No = ${beNo} AND BE_or_SE_Date = ${beDate} AND isBilled = 1 AND isValid = 1`);
-  const ok = await inTransaction(
-    sql`UPDATE ExpenseDetails SET isApprove = 1, updated = ${IST_NOW_TEXT}, sendToDispatchDt = ${IST_NOW},
-        approveBy = CASE WHEN isValidDesc IS NOT NULL AND Charges NOT IN ${RECEIPT_CHARGES} THEN approveBy
+  const lines = await actOnWaitingBill(beNo, beDate, {
+    countWhere: sql`ex.isBilled = 1 AND ex.isValid = 1`,
+    update: sql`UPDATE ex SET isApprove = 1, updated = ${IST_NOW_TEXT}, sendToDispatchDt = ${IST_NOW},
+        approveBy = CASE WHEN ex.isValidDesc IS NOT NULL AND ex.Charges NOT IN ${RECEIPT_CHARGES} THEN ex.approveBy
           ELSE ${userName} END
-      WHERE BE_or_SE_No = ${beNo} AND BE_or_SE_Date = ${beDate} AND isBilled = 1 AND isValid = 1;`,
-    lines,
-    sql`UPDATE Email_Configuration SET isApprove = 1, Updated = ${IST_NOW}
-      WHERE BE_Or_SE_No = ${beNo} AND BE_Or_SE_Date = ${beDate};`,
-  );
-  if (!ok) throw new ConflictError(CHANGED_MEANWHILE);
+      FROM ExpenseDetails ex
+      WHERE ex.BE_or_SE_No = ${beKey(beNo)} AND ex.BE_or_SE_Date = ${beKey(beDate)}
+        AND ex.isBilled = 1 AND ex.isValid = 1;`,
+    after: sql`UPDATE Email_Configuration SET isApprove = 1, Updated = ${IST_NOW}
+      WHERE BE_Or_SE_No = ${beKey(beNo)} AND BE_Or_SE_Date = ${beKey(beDate)};`,
+  });
   return { approvedLines: lines };
 }
 
@@ -210,18 +259,15 @@ async function approveJobBill(beNo, beDate, userName) {
  */
 export async function reviseBill(recordTypeKey, id, instruction, userName) {
   const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
-  await requireWaitingBill(beNo, beDate);
-  const [{ lines }] = await execObjects(sql`
-    SELECT COUNT(*) AS lines FROM ExpenseDetails WHERE BE_or_SE_No = ${beNo} AND BE_or_SE_Date = ${beDate}`);
   const remark = `${instruction} (by ${userName})`;
-  const ok = await inTransaction(
-    sql`UPDATE ExpenseDetails SET isBilled = 0, updated = ${IST_NOW_TEXT}
-      WHERE BE_or_SE_No = ${beNo} AND BE_or_SE_Date = ${beDate};`,
-    lines,
-    sql`UPDATE Email_Configuration SET isApprove = 0, instruction = ${remark}, Updated = ${IST_NOW}
-      WHERE BE_Or_SE_No = ${beNo} AND BE_Or_SE_Date = ${beDate};`,
-  );
-  if (!ok) throw new ConflictError(CHANGED_MEANWHILE);
+  const lines = await actOnWaitingBill(beNo, beDate, {
+    countWhere: sql`1 = 1`,
+    update: sql`UPDATE ex SET isBilled = 0, updated = ${IST_NOW_TEXT}
+      FROM ExpenseDetails ex
+      WHERE ex.BE_or_SE_No = ${beKey(beNo)} AND ex.BE_or_SE_Date = ${beKey(beDate)};`,
+    after: sql`UPDATE Email_Configuration SET isApprove = 0, instruction = ${remark}, Updated = ${IST_NOW}
+      WHERE BE_Or_SE_No = ${beKey(beNo)} AND BE_Or_SE_Date = ${beKey(beDate)};`,
+  });
   return { revisedLines: lines };
 }
 

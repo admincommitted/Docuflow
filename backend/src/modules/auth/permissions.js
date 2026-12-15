@@ -10,6 +10,7 @@ export const PAGES = Object.freeze({
   dashboardAnalytics: 'dashboard-analytics',
   importOperation: 'import-operation',
   exportOperation: 'export-operation',
+  expenseBulkClose: 'expense-bulk-close',
   importConsole: 'import-console',
   manifest: 'manifest',
   masters: 'masters',
@@ -41,10 +42,12 @@ export const PAGES = Object.freeze({
   dsrReview: 'dsr-review',
   dsrClose: 'dsr-close',
   dsrReport: 'dsr-report',
+  dsrPlan: 'dsr-plan',
   approvals: 'approvals',
   approvalExpense: 'approval-expense',
   approvalBill: 'approval-bill',
   accountPay: 'account-pay',
+  billing: 'billing',
   profile: 'profile',
 });
 
@@ -105,10 +108,21 @@ const OLD_MENU_PAGES = {
   // the old accounts queue and its history are the Accounts tab of the Work Queue (the Approvals page)
   'account/expenseshipments': PAGES.accountPay,
   'account/expensehistory': PAGES.accountPay,
+  // the old Unbilled / Bulk Unbilled / Billed Docket and Bill Upload pages are the Billing tab of the Work Queue. Not
+  // the bill approval key: who makes a bill must not approve it
+  'billing/openwork': PAGES.billing,
+  'billing/bulkbillfilter': PAGES.billing,
+  'billing/closework': PAGES.billing,
+  'billing/billuploadpanel': PAGES.billing,
   'dsr/readchecklist': PAGES.dsrChecklist,
   'dsr/reviewchecklist': PAGES.dsrReview,
   'dsr/reportdsr': PAGES.dsrClose,
   'dsr/dsrreportnew': PAGES.dsrReport,
+  // the old Operation Status menu (shipment list + planned list) is Plan / Return on DSR > Review
+  'operation/shipmentdsr': PAGES.dsrPlan,
+  'operation/viewplaningshipmentdsr': PAGES.dsrPlan,
+  // the old Miscellaneous > Expense Open-Close is a popup on the Import / Export Operation toolbar
+  'expensemng/index': PAGES.expenseBulkClose,
 };
 
 const DESIGNATION_PAGES = {
@@ -120,7 +134,7 @@ const MASTER_PAGES = Object.values(PAGES).filter((page) => page.startsWith('mast
 const WAREHOUSE_PAGES = Object.values(PAGES).filter((page) => page.startsWith('warehouse-'));
 const APPROVAL_PAGES = Object.values(PAGES).filter((page) => page.startsWith('approval-'));
 // the tabs of the Work Queue page (PAGES.approvals)
-const QUEUE_PAGES = [...APPROVAL_PAGES, PAGES.accountPay];
+const QUEUE_PAGES = [...APPROVAL_PAGES, PAGES.accountPay, PAGES.billing];
 const DSR_PAGES = Object.values(PAGES).filter((page) => page.startsWith('dsr-'));
 
 // the order also decides the first page after login
@@ -131,6 +145,7 @@ const PAGE_ORDER = [
   PAGES.importConsole,
   PAGES.manifest,
   PAGES.exportOperation,
+  PAGES.expenseBulkClose,
   PAGES.masters,
   ...MASTER_PAGES,
   PAGES.warehouse,

@@ -516,7 +516,7 @@ function KycPanel({ agent, onChanged }) {
       await openBlobInNewTab(async () => {
         const { data } = await axiosInstance.get(`${URL}/${agent.id}/kyc/${row.id}/file`, { responseType: 'blob' })
         return data
-      })
+      }, row.name || 'kyc')
     } catch (error) {
       notify.error('File not opened', { description: await blobErrorMessage(error) })
     }

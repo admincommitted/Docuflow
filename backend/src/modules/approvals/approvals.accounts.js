@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '../../config/database.js';
 import { BadRequestError, ConflictError } from '../../core/http/index.js';
 import { shipmentKeys } from '../customs/expense/expense.service.js';
-import { removeStoredFiles, saveUpload } from '../customs/operation/operation.files.js';
+import { isReceiptFile, oldStyleName, removeStoredFiles, saveUpload } from '../customs/operation/operation.files.js';
 import { inTransaction } from './approvals.actions.js';
 import {
   AMOUNT,
@@ -14,6 +14,7 @@ import {
   IST_NOW_TEXT,
   LINE_ACCOUNT_PAID,
   LINE_TO_PAY,
+  beKey,
   likeText,
 } from './approvals.sql.js';
 
@@ -68,22 +69,47 @@ const newestShipment = (alias) => sql`
   WHERE e1.BE_Or_SE_No = ${alias}.beNo AND e1.BE_Or_SE_Date = ${alias}.beDate
   ORDER BY e1.Email_Configuration_Id DESC`;
 
-/** One row per job (BE / SB no + date) with lines to pay and / or lines paid by accounts. status: toPay | paid | all */
+const STATUS_LINE = {
+  toPay: LINE_TO_PAY,
+  paid: LINE_ACCOUNT_PAID,
+  all: sql`(${LINE_TO_PAY} OR ${LINE_ACCOUNT_PAID})`,
+};
+// "Date by": the BE / SB date (text, on every line), sent to accounts (old Expense Shipment) or paid (old Expense
+// History: sendToBillDt). Both datetimes and Charges are in IX_df_ExpenseDetails_status, so the job keys come from it.
+const LINE_DATE = { sent: sql`ex.sendToAccountDt`, paid: sql`ex.sendToBillDt` };
+
+/** the lines that pick a job: status + charge + sent / paid date */
+function keyLineWhere({ status, charge, dateBy, from, to }) {
+  const column = LINE_DATE[dateBy];
+  return andAll([
+    STATUS_LINE[status],
+    ...(charge ? [sql`ex.Charges = CAST(${charge} AS varchar(100))`] : []),
+    ...(column && from ? [sql`${column} >= CAST(${from} AS date)`] : []),
+    ...(column && to ? [sql`${column} < DATEADD(day, 1, CAST(${to} AS date))`] : []),
+  ]);
+}
+
+/**
+ * One row per job (BE / SB no + date) with lines to pay and / or lines paid by accounts. status: toPay | paid | all;
+ * charge: only jobs with such a line of that charge; dateBy (be | sent | paid): what from / to filter.
+ */
 export async function listAccountJobs(filters) {
-  const { status, page, pageSize, from, to } = filters;
+  const { status, page, pageSize, from, to, charge, dateBy = 'be' } = filters;
+  const byBeDate = !LINE_DATE[dateBy];
   const lineWhere = andAll([
     sql`(${LINE_TO_PAY} OR ${LINE_ACCOUNT_PAID})`,
-    ...(from ? [sql`${BE_DATE(sql`ex.BE_or_SE_Date`)} >= ${from}`] : []),
-    ...(to ? [sql`${BE_DATE(sql`ex.BE_or_SE_Date`)} <= ${to}`] : []),
+    ...(byBeDate && from ? [sql`${BE_DATE(sql`ex.BE_or_SE_Date`)} >= ${from}`] : []),
+    ...(byBeDate && to ? [sql`${BE_DATE(sql`ex.BE_or_SE_Date`)} <= ${to}`] : []),
   ]);
+  // "to pay", a charge or a sent / paid date: only the jobs with such a line (~600 to pay), then their lines job by
+  // job (LOOP join on IX_ExpenseDetails_BE_Date), instead of grouping every paid line (~114k): 1.2 s -> 0.13 s
+  const byKeys = status === 'toPay' || Boolean(charge) || !byBeDate;
   // the shipment (newest Email_Configuration row) is read for every job only when a filter needs it, else per page row
   const shipmentWhere = shipmentFilters(filters);
   const rows = await execObjects(sql`
     WITH k AS (
-      -- "to pay" reads only the jobs that have a line to pay (~600), then their lines job by job (LOOP join on
-      -- IX_ExpenseDetails_BE_Date), instead of grouping every paid line (~114k): about 1.2 s down to 0.13 s
       SELECT DISTINCT ex.BE_or_SE_No, ex.BE_or_SE_Date FROM ExpenseDetails ex
-      WHERE ${status === 'toPay' ? LINE_TO_PAY : sql`1 = 0`}
+      WHERE ${byKeys ? keyLineWhere({ status, charge, dateBy, from, to }) : sql`1 = 0`}
     ), j AS (
       SELECT ex.BE_or_SE_No AS beNo, ex.BE_or_SE_Date AS beDate, MAX(ex.Docket_No) AS lineDocketNo, MAX(ex.Id) AS lastId,
         SUM(CASE WHEN ${LINE_TO_PAY} THEN 1 ELSE 0 END) AS toPayCount,
@@ -93,7 +119,7 @@ export async function listAccountJobs(filters) {
         MAX(CASE WHEN ${LINE_TO_PAY} THEN ex.sendToAccountDt END) AS sentAtSort,
         MAX(CASE WHEN ${LINE_TO_PAY} THEN ex.Id END) AS lastToPayId,
         MAX(CASE WHEN ${LINE_ACCOUNT_PAID} THEN ex.sendToBillDt END) AS lastPaidSort
-      FROM ${status === 'toPay' ? sql`k INNER LOOP JOIN ExpenseDetails ex ON ex.BE_or_SE_No = k.BE_or_SE_No AND ex.BE_or_SE_Date = k.BE_or_SE_Date` : sql`ExpenseDetails ex`}
+      FROM ${byKeys ? sql`k INNER LOOP JOIN ExpenseDetails ex ON ex.BE_or_SE_No = k.BE_or_SE_No AND ex.BE_or_SE_Date = k.BE_or_SE_Date` : sql`ExpenseDetails ex`}
       WHERE ${lineWhere}
       GROUP BY ex.BE_or_SE_No, ex.BE_or_SE_Date
       HAVING ${STATUS_HAVING[status]}
@@ -150,6 +176,15 @@ export async function listAccountJobs(filters) {
   };
 }
 
+/** Charge names of the Charges master (the Accounts tab's Charge filter). */
+export async function chargeOptions() {
+  const rows = await execObjects(sql`
+    SELECT DISTINCT LTRIM(RTRIM(Charge_name)) AS name FROM Charges
+    WHERE status = 1 AND NULLIF(LTRIM(RTRIM(Charge_name)), '') IS NOT NULL
+    ORDER BY name`);
+  return rows.map((row) => row.name);
+}
+
 /** Jobs with at least one line waiting for accounts (the tab label). */
 export async function accountsPendingCount() {
   const [row] = await execObjects(sql`
@@ -177,19 +212,10 @@ export const accountFileUpload = (req, res, next) =>
     error ? next(new BadRequestError(UPLOAD_ERRORS[error.code] || 'The file could not be read.')) : next(),
   );
 
-// by the first bytes, not the name or the browser's type
-const FILE_TYPES = [
-  (b) => b.subarray(0, 5).toString('latin1') === '%PDF-',
-  (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
-  (b) => b.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')),
-];
-const isReceiptFile = (buffer) => buffer?.length >= 8 && FILE_TYPES.some((test) => test(buffer));
-
 // the old name: D:\Account_Docs\<yyyyMMddHHmmssfff IST>_<name>, special characters made "_"
 function accountFileName(file) {
-  const cleaned = file.originalname.replace(/[*'",&#^@/?%$!~():\\+-]/g, '_').slice(-150);
   const stamp = new Date(Date.now() + 330 * 60 * 1000).toISOString().replace(/\D/g, '').slice(0, 17);
-  return `${stamp}_${cleaned}`;
+  return `${stamp}_${oldStyleName(file.originalname)}`;
 }
 
 const NOT_PAYABLE = {
@@ -223,7 +249,7 @@ export async function payLines(recordTypeKey, id, { ids, transactionNo }, file, 
   const lineIds = [...new Set(ids)];
   const rows = await execObjects(sql`
     SELECT Id, Charges, Amount, status, isValid, isPayed, isBilled FROM ExpenseDetails
-    WHERE BE_or_SE_No = ${beNo} AND BE_or_SE_Date = ${beDate} AND Id IN (${idList(lineIds)})`);
+    WHERE BE_or_SE_No = ${beKey(beNo)} AND BE_or_SE_Date = ${beKey(beDate)} AND Id IN (${idList(lineIds)})`);
   if (rows.length !== lineIds.length) {
     throw new ConflictError('A picked line is not an expense of this shipment. Reload and try again.');
   }
@@ -239,11 +265,11 @@ export async function payLines(recordTypeKey, id, { ids, transactionNo }, file, 
       sql`UPDATE ex SET isPayed = 1, transID = ${transactionNo}, accountReceipt = ${saved.storedPath},
           accountPerson = ${userName}, sendToBillDt = ${IST_NOW}, updated = ${IST_NOW_TEXT}
         FROM ExpenseDetails ex
-        WHERE ex.Id IN (${idList(lineIds)}) AND ex.BE_or_SE_No = ${beNo} AND ex.BE_or_SE_Date = ${beDate}
+        WHERE ex.Id IN (${idList(lineIds)}) AND ex.BE_or_SE_No = ${beKey(beNo)} AND ex.BE_or_SE_Date = ${beKey(beDate)}
           AND ${LINE_TO_PAY};`,
       lineIds.length,
       sql`UPDATE Email_Configuration SET isExpenseVerify = 1, Updated = ${IST_NOW}
-        WHERE BE_Or_SE_No = ${beNo} AND BE_Or_SE_Date = ${beDate};`,
+        WHERE BE_Or_SE_No = ${beKey(beNo)} AND BE_Or_SE_Date = ${beKey(beDate)};`,
     );
   } finally {
     if (!ok) await removeStoredFiles([saved.storedPath]).catch(() => {});

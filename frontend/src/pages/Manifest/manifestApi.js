@@ -1,7 +1,7 @@
 import axiosInstance from '@/utils/axiosInstance'
 
 const URL = '/manifests'
-const ofMawb = (mawbNo, part) => `${URL}/${encodeURIComponent(mawbNo)}/${part}`
+export const ofMawb = (mawbNo, part) => `${URL}/${encodeURIComponent(mawbNo)}/${part}`
 
 const fileNameOf = (response, fallback) =>
   /filename="?([^";]+)"?/i.exec(response.headers['content-disposition'] || '')?.[1] || fallback
@@ -32,7 +32,7 @@ export async function uploadManifest(upsFile, dataFile) {
 }
 
 export async function fetchHouses(mawbNo) {
-  const { data } = await axiosInstance.get(ofMawb(mawbNo, 'houses'), { cache: false })
+  const { data } = await axiosInstance.get(ofMawb(mawbNo, 'houses'))
   return data.data
 }
 
@@ -55,6 +55,6 @@ export async function fetchPrintPage(mawbNo, kind) {
 
 /** -> { summary, lines: [{ name, basis, quantity, rate, amount }], total, amendments } */
 export async function fetchBill(mawbNo) {
-  const { data } = await axiosInstance.get(ofMawb(mawbNo, 'bill'), { cache: false })
+  const { data } = await axiosInstance.get(ofMawb(mawbNo, 'bill'))
   return data.data
 }

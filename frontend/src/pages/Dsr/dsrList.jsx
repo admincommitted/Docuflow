@@ -57,13 +57,17 @@ export const blankFilters = (createdBy = '') => ({
   from: '',
   to: '',
   priority: false,
+  planned: 'all',
 })
 
-const requestParams = (filters) =>
+export const requestParams = (filters) =>
   Object.fromEntries(
-    Object.entries({ ...filters, search: filters.search.trim(), priority: filters.priority ? 'true' : '' }).filter(
-      ([, value]) => value !== '' && value != null,
-    ),
+    Object.entries({
+      ...filters,
+      search: filters.search.trim(),
+      priority: filters.priority ? 'true' : '',
+      planned: filters.planned === 'all' ? '' : filters.planned,
+    }).filter(([, value]) => value !== '' && value != null),
   )
 
 const savedKey = (kind) => `docuflow-dsr-${kind}`
@@ -282,8 +286,11 @@ export function DsrFilterForm({ filters, setFilters, onSearch, onClear, loading,
 
 const SKELETON_ROWS = 10
 
-/** The table card: quick filter on the shown page, count, refresh, Excel; the pager under the table. */
-export function ListTable({ list, columns, noun, quickFilterKeys, emptyText }) {
+/**
+ * The table card: quick filter on the shown page, count, refresh, Excel; the pager under the table.
+ * actions: extra toolbar items after the count; selection: tick column (DataTable selection).
+ */
+export function ListTable({ list, columns, noun, quickFilterKeys, emptyText, actions, selection }) {
   const [quickFilter, setQuickFilter] = useState('')
   const { result, loading, page, pageSize, setPage, setPageSize, reload, exportExcel, exporting } = list
 
@@ -314,6 +321,7 @@ export function ListTable({ list, columns, noun, quickFilterKeys, emptyText }) {
           {quickFilter.trim() ? `${shownRows.length} of ` : ''}
           {result.total.toLocaleString('en-IN')} {noun}
         </Badge>
+        {actions}
         <div className="tw:ml-auto tw:flex tw:items-center tw:gap-1">
           <IconButton
             icon={RefreshCw}
@@ -326,10 +334,18 @@ export function ListTable({ list, columns, noun, quickFilterKeys, emptyText }) {
               reload()
             }}
           />
-          <Hint text="All rows of these filters (up to 20,000), not only this page">
-            <Button variant="success" onClick={exportExcel} disabled={exporting || !result.total}>
-              {exporting ? <LoaderCircle className="tw:animate-spin" /> : <FileSpreadsheet />} Excel
-            </Button>
+          <Hint
+            text={
+              result.total
+                ? 'All rows of these filters (up to 20,000), not only this page'
+                : 'Nothing to export: no rows for these filters'
+            }
+          >
+            <span className="tw:inline-flex">
+              <Button variant="success" onClick={exportExcel} disabled={exporting || !result.total}>
+                {exporting ? <LoaderCircle className="tw:animate-spin" /> : <FileSpreadsheet />} Excel
+              </Button>
+            </span>
           </Hint>
         </div>
       </div>
@@ -345,6 +361,7 @@ export function ListTable({ list, columns, noun, quickFilterKeys, emptyText }) {
             columns={columns}
             rows={shownRows}
             emptyText={emptyText}
+            selection={selection}
             className={loading ? 'tw:whitespace-nowrap tw:opacity-60' : 'tw:whitespace-nowrap'}
             containerClassName="tw:h-full"
           />

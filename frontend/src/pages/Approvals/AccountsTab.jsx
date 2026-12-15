@@ -26,6 +26,13 @@ const STATUSES = [
   { value: 'all', label: 'All' },
 ]
 
+// what the date range filters: the BE / SB date, sent to accounts or paid (old Expense Shipment / Expense History)
+const DATE_BYS = [
+  { value: 'be', label: 'BE / SB date' },
+  { value: 'sent', label: 'Sent' },
+  { value: 'paid', label: 'Paid' },
+]
+
 const BILL_STATUS = {
   none: { label: 'Not billed', variant: 'neutral' },
   ...BILL_STATES,
@@ -42,7 +49,7 @@ function CountCell({ count, amount, variant }) {
   )
 }
 
-export default function AccountsTab() {
+export default function AccountsTab({ onChanged }) {
   const list = useApprovalList('accounts', 'toPay')
   const [paying, setPaying] = useState(null)
   const [loadingKey, setLoadingKey] = useState(null)
@@ -115,17 +122,22 @@ export default function AccountsTab() {
 
   return (
     <>
-      <ApprovalFilters list={list} statuses={STATUSES} />
+      <ApprovalFilters list={list} statuses={STATUSES} dateBys={DATE_BYS} withCharge />
       <ApprovalTable list={list} columns={columns} noun="jobs" emptyText="No job for these filters" />
       <PayDialog
         open={Boolean(paying)}
         lines={paying?.lines || []}
-        subtitle={paying ? `BE ${paying.row.beNo} · ${paying.row.beDate} · ${paying.row.party || ''}` : ''}
+        subtitle={
+          paying
+            ? `${paying.row.recordType === 'export' ? 'SB' : 'BE'} ${paying.row.beNo} · ${paying.row.beDate} · ${paying.row.party || ''}`
+            : ''
+        }
         recordType={paying?.row.recordType}
         id={paying?.row.shipmentId}
         onPaid={() => {
           setPaying(null)
           list.reload()
+          onChanged()
         }}
         onClose={() => setPaying(null)}
       />

@@ -6,6 +6,7 @@ import {
   FileSpreadsheet,
   ListFilter,
   LoaderCircle,
+  LockKeyhole,
   RefreshCw,
   RotateCcw,
   Search,
@@ -36,8 +37,9 @@ import { saveJobNav } from '@/pages/Expense/jobNav'
 import { fetchDashboardCounts } from '@/pages/Dashboard/dashboardApi'
 import { useAuthStore } from '@/store'
 import { PAGES } from '@/routes/pages'
-import { fetchDocument, fetchShipments } from './operationApi'
+import { defaultExpenseCloseForm, fetchDocument, fetchShipments, prefetchExpenseClosePreview } from './operationApi'
 import ConsoleList from './ConsoleList'
+import ExpenseCloseDialog from './ExpenseCloseDialog'
 import RowDialogs from './RowDialogs'
 import { BoeLinksCell, DocketCell, DocsCell, ExpenseCell, InfoCell, UploadCell } from './rowCells'
 import {
@@ -206,6 +208,8 @@ function OperationList({ type, view, hasJobs }) {
   const [action, setAction] = useState(null)
   const [downloading, setDownloading] = useState(false)
   const canDelete = useAuthStore((state) => (state.user?.roles || []).some((role) => ADMIN_ROLES.includes(role)))
+  const canBulkClose = useAuthStore((state) => state.pages.includes(PAGES.expenseBulkClose))
+  const [bulkCloseOpen, setBulkCloseOpen] = useState(false)
   const closeDialog = useCallback(() => setAction(null), [])
 
   const setFilter = (name) => (value) => setFilters((current) => ({ ...current, [name]: value }))
@@ -551,6 +555,16 @@ function OperationList({ type, view, hasJobs }) {
               </Link>
             </Button>
           </Hint>
+          {canBulkClose && (
+            <IconButton
+              icon={LockKeyhole}
+              label="Open / close expenses"
+              variant="outline"
+              onClick={() => setBulkCloseOpen(true)}
+              onMouseEnter={() => prefetchExpenseClosePreview(recordType, defaultExpenseCloseForm())}
+              onFocus={() => prefetchExpenseClosePreview(recordType, defaultExpenseCloseForm())}
+            />
+          )}
           <IconButton
             icon={RotateCcw}
             label="Reset filters"
@@ -628,6 +642,16 @@ function OperationList({ type, view, hasJobs }) {
         onClose={closeDialog}
         onSaved={reload}
       />
+      {canBulkClose && (
+        <ExpenseCloseDialog
+          key={bulkCloseOpen ? 'open' : 'closed'}
+          open={bulkCloseOpen}
+          onClose={() => setBulkCloseOpen(false)}
+          onDone={reload}
+          recordType={recordType}
+          docLabel={config.docLabel}
+        />
+      )}
     </div>
   )
 }

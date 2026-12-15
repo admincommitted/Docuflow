@@ -250,6 +250,7 @@ export default function BillsTab({ onChanged }) {
     <Button
       variant="success"
       disabled={!tickedRows.length || tickedRows.length > MAX_BULK}
+      disabledHint={tickedRows.length ? `Tick at most ${MAX_BULK} bills at a time` : 'Tick the bills to approve first'}
       onClick={() => setConfirming({ bulk: true })}
     >
       <CheckCheck /> Approve selected ({tickedRows.length})

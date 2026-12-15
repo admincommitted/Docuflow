@@ -31,13 +31,13 @@ import {
 } from '@/components/ui'
 import { notify } from '@/components/ui/notify'
 import { useApiRefresh } from '@/hooks/useApiRefresh'
-import { clearApiCache, errorMessage } from '@/utils/axiosInstance'
+import { clearApiCache, errorMessage, prefetchProps } from '@/utils/axiosInstance'
 import { daysAgo, today } from '@/utils/dates'
-import { blobErrorMessage, openBlobInNewTab, saveBlob } from '@/utils/fileDownload'
+import { blobErrorMessage, openPrintPage, saveBlob } from '@/utils/fileDownload'
 import BillDialog from './BillDialog'
 import HousesDialog from './HousesDialog'
 import UploadDialog from './UploadDialog'
-import { fetchManifestReport, fetchManifests, fetchManifestZip, fetchPrintPage } from './manifestApi'
+import { fetchManifestReport, fetchManifests, fetchManifestZip, fetchPrintPage, ofMawb } from './manifestApi'
 
 // Manifest (UPS express import console): the old Manifest upload, Manifest Report and Master / House Amendment pages
 // as one page. One row per MAWB, paged on the server.
@@ -169,7 +169,7 @@ export default function ManifestPage() {
     })
   const openPrint = (row, kind) =>
     run(`${row.mawbNo}:${kind}`, `${PRINTS[kind]} not opened`, () =>
-      openBlobInNewTab(() => fetchPrintPage(row.mawbNo, kind)),
+      openPrintPage(() => fetchPrintPage(row.mawbNo, kind)),
     )
   const downloadReport = async () => {
     setExporting(true)
@@ -195,7 +195,7 @@ export default function ManifestPage() {
     )
   }, [rows, quickFilter])
 
-  const actionButton = (row, kind, icon, label, onClick) => {
+  const actionButton = (row, kind, icon, label, onClick, prefetch) => {
     const busy = busyKey === `${row.mawbNo}:${kind}`
     return (
       <IconButton
@@ -206,6 +206,7 @@ export default function ManifestPage() {
         className="tw:size-6 tw:rounded-md tw:text-primary"
         disabled={busy}
         onClick={onClick}
+        {...(prefetch ? prefetchProps(prefetch) : {})}
       />
     )
   }
@@ -222,12 +223,26 @@ export default function ManifestPage() {
       header: 'Action',
       cell: (row) => (
         <div className="tw:flex tw:items-center tw:gap-0.5">
-          {actionButton(row, 'houses', ListTree, 'Houses and hold', () => setPopup({ kind: 'houses', row }))}
+          {actionButton(
+            row,
+            'houses',
+            ListTree,
+            'Houses and hold',
+            () => setPopup({ kind: 'houses', row }),
+            ofMawb(row.mawbNo, 'houses'),
+          )}
           {actionButton(row, 'zip', FileArchive, 'Download manifest ZIP', () => downloadZip(row))}
           {actionButton(row, 'tp-letter', FileText, 'TP letter', () => openPrint(row, 'tp-letter'))}
           {actionButton(row, 'mawb', Plane, 'MAWB print', () => openPrint(row, 'mawb'))}
           {actionButton(row, 'tr6', Landmark, 'TR-6 challan', () => openPrint(row, 'tr6'))}
-          {actionButton(row, 'bill', ReceiptIndianRupee, 'Handling bill', () => setPopup({ kind: 'bill', row }))}
+          {actionButton(
+            row,
+            'bill',
+            ReceiptIndianRupee,
+            'Handling bill',
+            () => setPopup({ kind: 'bill', row }),
+            ofMawb(row.mawbNo, 'bill'),
+          )}
         </div>
       ),
     },

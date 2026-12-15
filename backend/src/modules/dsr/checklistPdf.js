@@ -105,6 +105,13 @@ export function checklistDate(value) {
 const DATE_TOKEN = /\d{1,2}[/.-]\d{1,2}[/.-]\d{4}/;
 const firstDate = (value) => (collapse(value).match(DATE_TOKEN) || [''])[0];
 
+/** First item line: drop the serial no and, when printed on the same line, the 8-digit RITC code. */
+function dropItemPrefix(parts) {
+  let start = /^\d{1,3}$/.test(parts[0] || '') ? 1 : 0;
+  if (/^\d{8}$/.test(parts[start] || '')) start += 1;
+  return parts.slice(start);
+}
+
 /** "123456 Dt. : 01/02/2026" -> ['123456', '01/02/2026'] */
 function numberAndDate(part) {
   const [number, rest = ''] = collapse(part).split(/\s*\bdt\b\.?\s*:?\s*/i);
@@ -137,7 +144,8 @@ export function parseChecklistLines(rawLines) {
     }
     if ((match = line.match(/b\/e no\.?\s*\/\s*date\s*:\s*(.*?)\s*user job no\s*:/i))) {
       const parts = tokens(match[1]);
-      if (parts.length) set('boeNo', parts[0].toUpperCase());
+      // before filing the line reads 'B/E No. / Date : Dt.' - no number yet
+      if (parts.length && !/^dt\.?$/i.test(parts[0])) set('boeNo', parts[0].toUpperCase());
       set('boeFilled', firstDate(parts.slice(1).join(' ')));
     }
     if (/(importer|exporter) detail\s*:/.test(low) && lower[index + 1]?.includes(OWN_COMPANY)) {
@@ -165,11 +173,11 @@ export function parseChecklistLines(rawLines) {
     }
     if ((match = line.match(/(?<!gateway )\bigm no\.?\s*:\s*(.*?)\s*port of loading\s*:/i))) {
       const parts = tokens(match[1]);
-      if (parts.length && !/^dt/i.test(parts[0])) set('igmNo', parts[0].toUpperCase());
+      if (parts.length && !/^(dt|0)\b/i.test(parts[0])) set('igmNo', parts[0].toUpperCase());
       set('igmDate', firstDate(parts.slice(1).join(' ')));
     }
     if ((match = line.match(/gateway igm no\.?\s*:\s*(.*?)\s*\bdate\s*:\s*(.*)$/i))) {
-      set('gatewayIgmNo', upper(match[1]));
+      if (!/^0?$/.test(collapse(match[1]))) set('gatewayIgmNo', upper(match[1]));
       set('gatewayIgmDate', firstDate(match[2]));
     }
     if ((match = line.match(/no\. of packages\s*:\s*(.*?)\s*gross weight\s*:\s*(.*)$/i))) {
@@ -198,20 +206,17 @@ export function parseChecklistLines(rawLines) {
       set('totASSVal', firstNumber(match[1]));
       set('grossValue', firstNumber(match[2]));
     }
-    if (index > 0 && lower[index - 1].startsWith('sws duty') && (match = line.match(/bcd rs\.\s*(.*)$/i))) {
+    // BCD sits under 'SWS Duty' on some checklists and on the same line as it on others
+    if (
+      (low.startsWith('bcd rs.') || (index > 0 && lower[index - 1].startsWith('sws duty'))) &&
+      (match = line.match(/bcd rs\.\s*(.*)$/i))
+    ) {
       set('bcdValue', firstNumber(match[1]));
     }
     if ((match = line.match(/\bigst rs\.\s*(.*?)\s*igst cess rs\./i))) set('igstValue', firstNumber(match[1]));
     if (low.startsWith('duty payable rupees')) set('totalDuty', firstNumber(tokens(line).at(-1)));
     if (low.includes('qty unit price cth std/pref cus notn. cus dty bcd amt(rs.)') && lines[index + 5]) {
-      set(
-        'description',
-        upper(
-          tokens(lines[index + 5])
-            .slice(2)
-            .join(' '),
-        ),
-      );
+      set('description', upper(dropItemPrefix(tokens(lines[index + 5])).join(' ')));
     }
     if (low.includes('container details') && lower[index + 1]?.includes('container no')) containerStart = index + 2;
     if (low.includes('single window info') && containerStart >= 0 && containerEnd < 0) containerEnd = index;

@@ -49,7 +49,12 @@ check(
 );
 
 const counts = await call('/dashboard/counts', { token: admin });
-check('dashboard counts', counts.json.data?.counts?.length === 19, `${counts.json.data?.counts?.length} cards`);
+check(
+  'dashboard counts (no dispatch counters)',
+  counts.json.data?.counts?.length === 17 &&
+    !counts.json.data.counts.some((card) => card.key === 'count7lbl' || card.key === 'count10lbl'),
+  `${counts.json.data?.counts?.length} cards`,
+);
 check('dashboard blocked for import user', (await call('/dashboard/counts', { token: importer })).status === 403);
 for (const master of ['branches', 'departments', 'agents', 'users', 'email-notifications', 'charges']) {
   const list = await call(`/masters/${master}`, { token: admin });
@@ -186,6 +191,90 @@ check(
   (await call('/approvals/accounts/import/1/pay', { token: importer, method: 'POST', body: {} })).status === 403,
 );
 
+// Billing tab: read only
+check('billing count', Number.isInteger(approvalCounts.json.data?.billing));
+const unbilled = await call('/approvals/billing?status=unbilled&pageSize=10', { token: admin });
+check(
+  'billing unbilled list',
+  unbilled.status === 200 &&
+    unbilled.json.data?.rows.length <= 10 &&
+    unbilled.json.data.rows.every((row) => row.chip === 'unbilled') &&
+    Number.isInteger(unbilled.json.data.counts?.all),
+  `${unbilled.json.data?.total} jobs`,
+);
+const billingCounts = await call('/approvals/billing/counts', { token: admin });
+check(
+  'billing chip counts',
+  billingCounts.status === 200 && billingCounts.json.data?.all === unbilled.json.data?.counts?.all,
+);
+const billingOptions = await call('/approvals/billing/options', { token: admin });
+check('billing filter lists', billingOptions.status === 200 && Array.isArray(billingOptions.json.data?.parties));
+const billedJob = (await call('/approvals/billing?status=all&pageSize=10', { token: admin })).json.data?.rows[0];
+if (billedJob) {
+  const quotation = await call(`/approvals/billing/${billedJob.recordType}/${billedJob.shipmentId}/quotation`, {
+    token: admin,
+  });
+  check(
+    'job quotation',
+    quotation.status === 200 && Array.isArray(quotation.json.data?.lines),
+    quotation.json.data?.reason,
+  );
+}
+check('billing blocked for import user', (await call('/approvals/billing', { token: importer })).status === 403);
+check(
+  'make bill blocked for import user',
+  (await call('/approvals/billing/import/1/bill', { token: importer, method: 'POST', body: {} })).status === 403,
+);
+check(
+  'close expense & send blocked for import user',
+  (await call('/approvals/billing/import/1/close-and-send', { token: importer, method: 'POST' })).status === 403,
+);
+
+// Work Queue: accounts Charge / Date by filters and the Excel files (read only)
+const charges = await call('/approvals/accounts/charges', { token: admin });
+check('accounts charge list', charges.status === 200 && charges.json.data?.length > 0, `${charges.json.data?.length}`);
+const charge = charges.json.data?.includes('IMPORT DUTY') ? 'IMPORT DUTY' : charges.json.data?.[0];
+const byCharge = await call(`/approvals/accounts?status=toPay&pageSize=10&charge=${encodeURIComponent(charge)}`, {
+  token: admin,
+});
+check(
+  'accounts charge filter',
+  byCharge.status === 200 && byCharge.json.data.total <= toPay.json.data?.total,
+  `${charge}: ${byCharge.json.data?.total} of ${toPay.json.data?.total} jobs`,
+);
+for (const dateBy of ['be', 'sent', 'paid']) {
+  const dated = await call(
+    `/approvals/accounts?status=all&pageSize=10&dateBy=${dateBy}&from=2026-11-01&to=2026-11-30`,
+    {
+      token: admin,
+    },
+  );
+  check(`accounts date by ${dateBy}`, dated.status === 200, `${dated.json.data?.total} jobs`);
+}
+check('accounts bad date by -> 400', (await call('/approvals/accounts?dateBy=week', { token: admin })).status === 400);
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+for (const [kind, query] of [
+  ['expenses', 'status=pending'],
+  ['bills', 'status=pending'],
+  ['console-bills', 'status=pending'],
+  ['accounts', `status=toPay&charge=${encodeURIComponent(charge)}`],
+  ['billing', 'status=unbilled'],
+]) {
+  const file = await fetch(`${BASE}/approvals/${kind}/export?${query}`, {
+    headers: { Authorization: `Bearer ${admin}` },
+  });
+  const bytes = Buffer.from(await file.arrayBuffer());
+  check(
+    `${kind} Excel`,
+    file.status === 200 &&
+      file.headers.get('content-type')?.startsWith(XLSX) &&
+      /work-queue-[a-z-]+-\d{4}-\d{2}-\d{2}\.xlsx/.test(file.headers.get('content-disposition') || '') &&
+      bytes.subarray(0, 2).toString() === 'PK',
+    `${bytes.length} bytes`,
+  );
+}
+check('Excel blocked for import user', (await call('/approvals/billing/export', { token: importer })).status === 403);
+
 // Console (break bulk) tab: read only
 const openConsoles = await call('/consoles?status=open&pageSize=10', { token: admin });
 check(
@@ -312,6 +401,95 @@ check(
   'analytics blocked for import user',
   (await call('/dashboard/analytics/summary', { token: importer })).status === 403,
 );
+
+// DSR Review planning (old Operation Status) and bulk expense open / close: reads and refused writes only
+const plannedMine = await call('/dsr/open?planned=mine&pageSize=10', { token: admin });
+check(
+  'dsr review planned by me',
+  plannedMine.status === 200 && plannedMine.json.data.rows.every((row) => row.plannedBy && 'inPlanWindow' in row),
+  `${plannedMine.json.data?.total} rows`,
+);
+const notPlanned = await call('/dsr/open?planned=none&pageSize=10', { token: admin });
+check(
+  'dsr review not planned',
+  notPlanned.status === 200 && notPlanned.json.data.rows.every((row) => !row.plannedBy),
+  `${notPlanned.json.data?.total} rows`,
+);
+check(
+  'dsr plan needs ticked rows',
+  (await call('/dsr/plan', { token: admin, method: 'POST', body: { ids: [] } })).status === 400,
+);
+check(
+  'dsr plan blocked for import user',
+  (await call('/dsr/plan', { token: importer, method: 'POST', body: { ids: [1] } })).status === 403,
+);
+const returnMissing = await call('/dsr/return', { token: admin, method: 'POST', body: { ids: [2147483000] } });
+check('dsr return refuses a row that is not planned', returnMissing.status === 400, returnMissing.json.message);
+const farRange = 'from=2099-01-01&to=2099-12-31';
+const bulkPreview = await call(`/operations/expense-close/import/preview?${farRange}&action=close`, { token: admin });
+check(
+  'expense close preview',
+  bulkPreview.status === 200 && bulkPreview.json.data?.jobs === 0,
+  bulkPreview.json.data?.jobs,
+);
+check(
+  'expense close range at most a year',
+  (await call('/operations/expense-close/export/preview?from=2024-01-01&to=2025-06-01&action=open', { token: admin }))
+    .status === 400,
+);
+check(
+  'expense close blocked for import user',
+  (await call(`/operations/expense-close/import/preview?${farRange}&action=close`, { token: importer })).status === 403,
+);
+const staleCount = await call('/operations/expense-close/import', {
+  token: admin,
+  method: 'POST',
+  body: { from: '2099-01-01', to: '2099-12-31', action: 'close', expected: 1 },
+});
+check('expense close refuses a changed count', staleCount.status === 400, staleCount.json.message);
+
+// uploads: the type is checked by the first bytes before anything is saved, so an html page is refused
+async function upload(path, fields, fileName, content) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, value);
+  form.append('file', new Blob([content], { type: 'application/pdf' }), fileName);
+  const response = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${admin}` },
+    body: form,
+  });
+  return { status: response.status, json: await response.json().catch(() => ({})) };
+}
+const htmlPage = '<html><script>alert(1)</script></html>';
+const htmlReceipt = await upload(
+  '/expense/import/1/lines',
+  { line: JSON.stringify({ chargeId: 1, amount: '1', paymode: 'Receipted', date: '2099-01-01' }) },
+  'receipt.pdf',
+  htmlPage,
+);
+check(
+  'expense receipt: html refused',
+  htmlReceipt.status === 400 && htmlReceipt.json.error === 'Only PDF or image files.',
+  htmlReceipt.json.error,
+);
+const htmlDocument = await upload(
+  '/masters/company-docs',
+  { document: JSON.stringify({ name: 'ZZ smoke test' }) },
+  'licence.html',
+  htmlPage,
+);
+check(
+  'company document: html refused',
+  htmlDocument.status === 400 && htmlDocument.json.error === 'Only PDF, image, Word or Excel files.',
+  htmlDocument.json.error,
+);
+const zipNotOffice = await upload(
+  '/masters/company-docs',
+  { document: JSON.stringify({ name: 'ZZ smoke test' }) },
+  'licence.zip',
+  Buffer.from('504b030414000000', 'hex'),
+);
+check('company document: zip refused (only xlsx / docx)', zipNotOffice.status === 400, zipNotOffice.json.error);
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
 process.exitCode = failures ? 1 : 0;

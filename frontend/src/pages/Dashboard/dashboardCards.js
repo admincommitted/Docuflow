@@ -12,7 +12,6 @@ import {
   Receipt,
   Ship,
   Ticket,
-  Truck,
   Wallet,
   Warehouse,
 } from 'lucide-react'
@@ -59,7 +58,6 @@ export const CARD_GROUPS = [
     title: 'Pending today',
     cards: [
       { key: 'count9lbl', icon: Receipt, hint: 'Bills still to be made today' },
-      { key: 'count10lbl', icon: Truck, hint: 'Dispatches still pending today' },
       { key: 'count11lbl', icon: FileClock, hint: 'Bills waiting for approval' },
       { key: 'count12lbl', icon: Wallet, hint: 'Expenses waiting for approval' },
       { key: 'count14lbl', icon: FileCheck2, hint: 'Account entries pending today' },
@@ -77,7 +75,6 @@ export const CARD_GROUPS = [
           { ...exportLink('today'), label: 'Export' },
         ],
       },
-      { key: 'count7lbl', icon: Truck, hint: 'Shipments dispatched today' },
       { key: 'count13lbl', icon: FolderOpen, hint: 'DSR forms still open (all dates)' },
       { key: 'count16lbl', icon: Warehouse, hint: 'Warehouse inward entries today' },
       { key: 'count17lbl', icon: Warehouse, hint: 'Warehouse outward entries today' },

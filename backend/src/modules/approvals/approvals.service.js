@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../../config/database.js';
 import { accountsPendingCount } from './approvals.accounts.js';
+import { billingToDoCount } from './approvals.billing.js';
 import { pendingConsoleCount } from './approvals.console.js';
 import {
   AMOUNT,
@@ -198,8 +199,8 @@ export async function listBillJobs(filters) {
 }
 
 /** Pending numbers for the tab labels; only the kinds the user may see. */
-export async function pendingCounts({ expenses, bills, accounts }) {
-  const [expenseCount, billCount, consoleCount, accountsCount] = await Promise.all([
+export async function pendingCounts({ expenses, bills, accounts, billing }) {
+  const [expenseCount, billCount, consoleCount, accountsCount, billingCount] = await Promise.all([
     expenses
       ? execObjects(sql`
           SELECT COUNT(*) AS n FROM (
@@ -219,11 +220,13 @@ export async function pendingCounts({ expenses, bills, accounts }) {
       : null,
     bills ? pendingConsoleCount() : null,
     accounts ? accountsPendingCount() : null,
+    billing ? billingToDoCount() : null,
   ]);
   return {
     expenses: expenseCount ? expenseCount[0].n : null,
     bills: billCount ? billCount[0].n : null,
     consoleBills: consoleCount,
     accounts: accountsCount,
+    billing: billingCount,
   };
 }

@@ -251,7 +251,7 @@ export default function CompanyDocs() {
       await openBlobInNewTab(async () => {
         const { data } = await axiosInstance.get(`${URL}/${row.id}/file`, { responseType: 'blob' })
         return data
-      })
+      }, row.name || 'document')
     } catch (error) {
       notify.error('File not opened', { description: await blobErrorMessage(error) })
     }
