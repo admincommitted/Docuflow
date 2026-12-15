@@ -3,7 +3,8 @@ import { id, isoDate, jsonOf, optionalId, text } from '../../../core/validation/
 
 const decimal = /^\d+(\.\d{1,2})?$/;
 
-export const fileParams = z.object({ recordType: z.enum(['import', 'export']), id });
+export const fileParams = z.object({ recordType: z.enum(['import', 'export', 'console']), id });
+export const consoleFileParams = z.object({ id });
 export const lineParams = fileParams.extend({ expenseId: id });
 export const receiptQuery = z.object({ which: z.enum(['receipt', 'account']).default('receipt') });
 
@@ -45,3 +46,11 @@ const expenseLine = z.object({
 /** multipart: field "line" holds the expense line as JSON, "file" the receipt */
 export const addLineBody = z.object({ line: jsonOf(expenseLine) });
 export const approvalBody = z.object({ docketNo: text(100) });
+
+// a console line (old ExpFormConsole): charge, amount and pay mode; the receipt comes as "file"
+const consoleLine = z.object({
+  chargeId: z.coerce.number().int().positive({ message: 'Pick the charge' }),
+  amount: z.string().trim().regex(decimal, 'Amount must be a number (up to 2 decimals)'),
+  paymode: z.enum(['Receipted', 'Non-Receipted']),
+});
+export const addConsoleLineBody = z.object({ line: jsonOf(consoleLine) });

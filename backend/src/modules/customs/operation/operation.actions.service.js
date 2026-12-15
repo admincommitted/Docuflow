@@ -97,8 +97,10 @@ export async function updateStatus(recordTypeKey, id, { statusCounter, descripti
   const dsrId = await dsrIdOf(beNo, beDate);
   // the history is one comma separated text, so a comma would split the line
   const line = `${description.replace(/,/g, ' ')} (Up. By ${userName})`;
-  await execObjects(sql`EXEC UpdateDSRStatus
-    @id = ${dsrId}, @Description = ${line}, @statusCounter = ${statusCounter}, @isPriorityPlan = ${isPriorityPlan}`);
+  // @RowsAffected is a required OUTPUT parameter (no default): without it the procedure call fails
+  await execObjects(sql`DECLARE @rows int; EXEC UpdateDSRStatus
+    @id = ${dsrId}, @Description = ${line}, @statusCounter = ${statusCounter}, @isPriorityPlan = ${isPriorityPlan},
+    @RowsAffected = @rows OUTPUT`);
 }
 
 export async function uploadDocuments(recordTypeKey, id, files) {

@@ -4,7 +4,7 @@ import { ChevronRight, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import BrandMark from '@/components/common/BrandMark'
 import { Hint, IconButton } from '@/components/ui'
 import { cn } from '@/lib/utils'
-import { PAGE_LIST } from '@/routes/pages'
+import { PAGE_LIST, canOpenPage } from '@/routes/pages'
 import { useAppearanceStore, useAuthStore } from '@/store'
 import { useUiStore } from '@/store/uiStore'
 import { ThemeToggle, UserMenu } from './TopBar'
@@ -99,7 +99,12 @@ export default function Sidebar() {
   const mobileMenuOpen = useUiStore((state) => state.mobileMenuOpen)
   const setMobileMenuOpen = useUiStore((state) => state.setMobileMenuOpen)
   const closeMobileMenu = () => setMobileMenuOpen(false)
-  const menu = PAGE_LIST.filter((page) => pages.includes(page.key))
+  // a sub-menu entry shows when the user may open one of its pages (a master or its report)
+  const menu = PAGE_LIST.filter((page) => canOpenPage(page, pages)).map((page) =>
+    page.children
+      ? { ...page, children: page.children.filter((child) => child.pages.some((key) => pages.includes(key))) }
+      : page,
+  )
 
   return (
     <>

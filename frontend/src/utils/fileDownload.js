@@ -13,21 +13,16 @@ export function saveBlob(blob, fileName) {
 }
 
 /**
- * Opens a file the server sends (behind login) in a new tab. The tab is opened first, while the click still counts
- * as the user's, so the browser does not block it.
+ * Opens a file the server sends (behind login) in a new tab. The file is loaded first and the tab opens only when it
+ * arrived, so a missing file shows just the error, with no tab flashing open and shut. The browser still counts the
+ * click as the user's for a few seconds, so the tab is not blocked; if it is, the file opens in this tab.
  */
 export async function openBlobInNewTab(loadBlob) {
-  const tab = window.open('', '_blank')
-  try {
-    const blob = await loadBlob()
-    const url = URL.createObjectURL(blob)
-    if (tab) tab.location.href = url
-    else window.location.assign(url)
-    setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS)
-  } catch (error) {
-    tab?.close()
-    throw error
-  }
+  const blob = await loadBlob()
+  const url = URL.createObjectURL(blob)
+  const tab = window.open(url, '_blank')
+  if (!tab) window.location.assign(url)
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS)
 }
 
 /** errorMessage for calls made with responseType 'blob' (the JSON error then arrives as a Blob). */

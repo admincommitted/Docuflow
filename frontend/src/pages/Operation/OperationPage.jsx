@@ -29,10 +29,15 @@ import {
 import { notify } from '@/components/ui/notify'
 import { daysAgo, today } from '@/utils/dates'
 import { blobErrorMessage, exportCsv, saveBlob } from '@/utils/fileDownload'
-import { errorMessage } from '@/utils/axiosInstance'
+import { clearApiCache, errorMessage } from '@/utils/axiosInstance'
+import { useApiRefresh } from '@/hooks/useApiRefresh'
+import { fetchExpenseFile } from '@/pages/Expense/expenseApi'
+import { saveJobNav } from '@/pages/Expense/jobNav'
 import { fetchDashboardCounts } from '@/pages/Dashboard/dashboardApi'
 import { useAuthStore } from '@/store'
+import { PAGES } from '@/routes/pages'
 import { fetchDocument, fetchShipments } from './operationApi'
+import ConsoleList from './ConsoleList'
 import RowDialogs from './RowDialogs'
 import { BoeLinksCell, DocketCell, DocsCell, ExpenseCell, InfoCell, UploadCell } from './rowCells'
 import {
@@ -46,7 +51,7 @@ import {
 const DEFAULT_PAGE_SIZE = 50
 const MIN_SEARCH_LENGTH = 3
 
-/** The filters a dashboard link (?view=today | yesterday | gatepass) opens with. */
+/** The filters a link (?view=today | yesterday | gatepass | console) opens with. */
 function filtersFromView(view) {
   const base = {
     mode: 'today',
@@ -59,6 +64,7 @@ function filtersFromView(view) {
   }
   if (view === 'yesterday') return { ...base, mode: 'date', from: daysAgo(1), to: daysAgo(1) }
   if (view === 'gatepass') return { ...base, mode: 'gatepass', from: today(), to: today() }
+  if (view === 'console') return { ...base, mode: 'console' }
   return base
 }
 
@@ -163,13 +169,28 @@ function Counters({ items }) {
 /** Import / Export list; a new type or dashboard link (?view=) starts it fresh with that view's filters. */
 export default function OperationPage({ type }) {
   const [searchParams] = useSearchParams()
-  const view = searchParams.get('view')
-  return <OperationList key={`${type}-${view}`} type={type} view={view} />
+  const pages = useAuthStore((state) => state.pages)
+  const hasJobs = pages.includes(type === 'import' ? PAGES.importOperation : PAGES.exportOperation)
+  // a user with only the Console tab opens straight on it
+  const view = hasJobs ? searchParams.get('view') : 'console'
+  return <OperationList key={`${type}-${view}`} type={type} view={view} hasJobs={hasJobs} />
 }
 
-function OperationList({ type, view }) {
-  const config = OPERATION_TYPES[type]
-  const [saved] = useState(() => readSavedList(type, view))
+function OperationList({ type, view, hasJobs }) {
+  const hasConsole = useAuthStore((state) => state.pages.includes(PAGES.importConsole))
+  const baseConfig = OPERATION_TYPES[type]
+  const config = useMemo(
+    () => ({
+      ...baseConfig,
+      modes: baseConfig.modes.filter((mode) => (mode.value === 'console' ? hasConsole : hasJobs)),
+    }),
+    [baseConfig, hasConsole, hasJobs],
+  )
+  // ?view=console (back from a console's Filling) always opens the Console tab; a saved tab the user lost is dropped
+  const [saved] = useState(() => {
+    const kept = view === 'console' ? null : readSavedList(type, view)
+    return kept && config.modes.some((mode) => mode.value === kept.filters?.mode) ? kept : null
+  })
   const [filters, setFilters] = useState(() => saved?.filters || filtersFromView(view))
   const [loadedFilters, setLoadedFilters] = useState(null)
   const [result, setResult] = useState({
@@ -191,6 +212,8 @@ function OperationList({ type, view }) {
 
   const load = useCallback(
     async (activeFilters, startPage = 1) => {
+      // the Console tab loads its own list
+      if (activeFilters.mode === 'console') return
       if (activeFilters.mode === 'param' && activeFilters.search.trim().length < MIN_SEARCH_LENGTH) {
         notify.warning('Search text too short', {
           description: `Type at least ${MIN_SEARCH_LENGTH} characters to search`,
@@ -258,6 +281,51 @@ function OperationList({ type, view }) {
   const reload = useCallback(() => load(filters), [load, filters])
   const recordType = config.recordType
 
+  // Expense Filling ("Filling" link) steps through the jobs of this page (previous / next)
+  useEffect(() => {
+    if (loadedFilters)
+      saveJobNav(
+        recordType,
+        pageRows.map((row) => ({ recordType, shipmentId: row.id, beNo: row.beNo })),
+      )
+  }, [recordType, pageRows, loadedFilters])
+
+  // kept rows were fetched again in the background and changed: swap them in without a spinner
+  const refreshQuietly = useCallback(async () => {
+    if (!loadedFilters) return
+    try {
+      setResult(await fetchShipments(recordType, requestParams(loadedFilters, config.hasBoeType)))
+    } catch {
+      // the next search shows the error
+    }
+  }, [recordType, loadedFilters, config.hasBoeType])
+  useApiRefresh(`/operations/${recordType}`, refreshQuietly)
+
+  // a console prefilled from an import job; the job's file adds the chargeable WT and containers
+  const makeConsole = useCallback(async (row) => {
+    let shipment = {}
+    try {
+      shipment = (await fetchExpenseFile('import', row.id)).shipment
+    } catch {
+      // the row alone is enough to start from
+    }
+    setAction({
+      kind: 'consoleFromJob',
+      row: {
+        ...row,
+        clientId: shipment.clientId ?? row.clientId,
+        clientName: shipment.clientName || row.clientName,
+        docketNo: shipment.docketNo || row.docketNo,
+        chargableWT: shipment.chargableWT,
+        containerType: shipment.containerType,
+        containerSize: shipment.containerSize,
+        nosOfContainer: shipment.nosOfContainer,
+        containerNo: shipment.containerNo || row.containerNo,
+      },
+    })
+  }, [])
+  const canMakeConsole = recordType === 'import' && hasConsole
+
   const columns = useMemo(
     () => [
       { key: 'sn', header: 'SN.', align: 'right', cell: (row, index) => (page - 1) * pageSize + index + 1 },
@@ -269,7 +337,8 @@ function OperationList({ type, view }) {
             row={row}
             recordType={recordType}
             canDelete={canDelete}
-            onAction={(kind) => setAction({ kind, row })}
+            canMakeConsole={canMakeConsole}
+            onAction={(kind) => (kind === 'makeConsole' ? makeConsole(row) : setAction({ kind, row }))}
           />
         ),
       },
@@ -293,7 +362,7 @@ function OperationList({ type, view }) {
       { key: 'expense', header: 'Expense', cell: (row) => <ExpenseCell row={row} recordType={recordType} /> },
       ...config.columns,
     ],
-    [config, recordType, canDelete, reload, page, pageSize],
+    [config, recordType, canDelete, canMakeConsole, makeConsole, reload, page, pageSize],
   )
 
   const selection = {
@@ -322,7 +391,7 @@ function OperationList({ type, view }) {
     if (saved) notify.success(`${saved} file(s) downloaded`, { description: `${rows.length - saved} skipped` })
     else
       notify.warning('Nothing downloaded', {
-        description: 'The ticked rows have no BOE / gatepass file on this server',
+        description: 'The ticked rows have no BOE / gatepass file',
       })
   }
 
@@ -339,27 +408,43 @@ function OperationList({ type, view }) {
   const usesDates = ['date', 'gatepass', 'released'].includes(filters.mode)
   const modeLabel = config.modes.find((mode) => mode.value === filters.mode)?.listTitle
 
+  const modeTabs = (
+    <Tabs value={filters.mode} onValueChange={changeMode}>
+      <TabsList>
+        {config.modes.map(({ value, label, icon: Icon, hint }) => (
+          // the tooltip sits inside the trigger: on the trigger itself its data-state would hide the active tab
+          <TabsTrigger key={value} value={value} aria-label={label}>
+            <Hint text={hint} side="bottom">
+              <span className="tw:inline-flex tw:items-center tw:gap-1.5">
+                <Icon />
+                <span className="tw:hidden tw:sm:inline">{label}</span>
+              </span>
+            </Hint>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
+  )
+  const strip = (
+    <SectionStrip icon={config.icon} title={config.title} info={`${config.subtitle} · ${modeLabel}`}>
+      {hasJobs && <Counters items={config.counters} />}
+    </SectionStrip>
+  )
+
+  if (filters.mode === 'console') {
+    return (
+      <div className="tw:flex tw:min-h-0 tw:w-full tw:flex-1 tw:flex-col tw:gap-2">
+        {strip}
+        <ConsoleList modeTabs={modeTabs} />
+      </div>
+    )
+  }
+
   return (
     <div className="tw:flex tw:min-h-0 tw:w-full tw:flex-1 tw:flex-col tw:gap-2">
-      <SectionStrip icon={config.icon} title={config.title} info={`${config.subtitle} · ${modeLabel}`}>
-        <Counters items={config.counters} />
-      </SectionStrip>
+      {strip}
       <form onSubmit={submit} className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">
-        <Tabs value={filters.mode} onValueChange={changeMode}>
-          <TabsList>
-            {config.modes.map(({ value, label, icon: Icon, hint }) => (
-              // the tooltip sits inside the trigger: on the trigger itself its data-state would hide the active tab
-              <TabsTrigger key={value} value={value} aria-label={label}>
-                <Hint text={hint} side="bottom">
-                  <span className="tw:inline-flex tw:items-center tw:gap-1.5">
-                    <Icon />
-                    <span className="tw:hidden tw:sm:inline">{label}</span>
-                  </span>
-                </Hint>
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        {modeTabs}
 
         {usesDates && (
           <>
@@ -440,7 +525,10 @@ function OperationList({ type, view }) {
             variant="outline"
             iconClassName={loading ? 'tw:animate-spin' : ''}
             disabled={loading}
-            onClick={() => load(filters)}
+            onClick={() => {
+              clearApiCache()
+              load(filters)
+            }}
           />
           <Hint
             text={
@@ -503,7 +591,7 @@ function OperationList({ type, view }) {
           )}
         </div>
 
-        <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">
+        <div className="tw:min-h-0 tw:flex-1 tw:overflow-hidden">
           {loading && !pageRows.length ? (
             <TableSkeleton />
           ) : (
@@ -514,6 +602,7 @@ function OperationList({ type, view }) {
               rowClassName={rowTone}
               emptyText="No shipments for these filters"
               className="tw:whitespace-nowrap"
+              containerClassName="tw:h-full"
             />
           )}
         </div>

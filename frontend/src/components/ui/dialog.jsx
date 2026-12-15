@@ -50,7 +50,7 @@ function DialogContent({ className, closeButtonClassName, children, showCloseBut
           <DialogPrimitive.Close
             data-slot="dialog-close"
             className={cn(
-              'tw:absolute tw:top-2.5 tw:right-2.5 tw:inline-flex tw:size-7 tw:cursor-pointer tw:items-center tw:justify-center tw:rounded-md tw:border-0 tw:bg-transparent tw:p-0 tw:text-primary-foreground tw:opacity-90 tw:filter-none tw:transition-all tw:duration-150 tw:hover:rotate-90 tw:hover:bg-white/20 tw:hover:opacity-100 tw:active:scale-90 tw:focus-visible:ring-2 tw:focus-visible:ring-white/60 tw:focus:outline-hidden tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4',
+              'tw:absolute tw:top-2 tw:right-2 tw:inline-flex tw:size-7 tw:cursor-pointer tw:items-center tw:justify-center tw:rounded-md tw:border-0 tw:bg-transparent tw:p-0 tw:text-primary-foreground tw:opacity-90 tw:filter-none tw:transition-all tw:duration-150 tw:hover:rotate-90 tw:hover:bg-white/20 tw:hover:opacity-100 tw:active:scale-90 tw:focus-visible:ring-2 tw:focus-visible:ring-white/60 tw:focus:outline-hidden tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4',
               closeButtonClassName,
             )}
           >
@@ -68,7 +68,7 @@ function DialogHeader({ className, ...props }) {
     <div
       data-slot="dialog-header"
       className={cn(
-        'tw:flex tw:flex-col tw:gap-0.5 tw:bg-primary tw:px-4 tw:py-2.5 tw:pr-11 tw:text-left tw:text-primary-foreground',
+        'tw:flex tw:flex-col tw:gap-0 tw:bg-primary tw:px-4 tw:py-2 tw:pr-11 tw:text-left tw:text-primary-foreground',
         'tw:[&_[data-slot=dialog-title]]:text-primary-foreground tw:[&_[data-slot=dialog-description]]:text-primary-foreground/85',
         className,
       )}
@@ -96,7 +96,7 @@ function DialogFooter({ className, showCloseButton = false, children, ...props }
     <div
       data-slot="dialog-footer"
       className={cn(
-        'tw:flex tw:flex-row tw:flex-wrap tw:items-center tw:justify-end tw:gap-2 tw:border-t tw:border-border tw:bg-muted/60 tw:px-4 tw:py-2.5',
+        'tw:flex tw:flex-row tw:flex-wrap tw:items-center tw:justify-end tw:gap-2 tw:border-t tw:border-foreground/15 tw:bg-muted/60 tw:px-4 tw:py-2',
         className,
       )}
       {...props}

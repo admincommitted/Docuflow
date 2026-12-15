@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
+  Banknote,
+  Check,
+  CheckCheck,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   FileCheck,
   FileText,
   LoaderCircle,
@@ -13,11 +18,13 @@ import {
   Send,
   Trash2,
   Wallet,
+  X,
 } from 'lucide-react'
 import SectionStrip from '@/components/common/SectionStrip'
 import {
   Badge,
   Button,
+  Checkbox,
   DataTable,
   DateInput,
   Dialog,
@@ -47,7 +54,7 @@ import { RequirePage } from '@/routes/guards'
 import { PAGES } from '@/routes/pages'
 import { useOptions } from '@/hooks/useOptions'
 import { today } from '@/utils/dates'
-import { errorMessage } from '@/utils/axiosInstance'
+import { errorMessage, prefetchApi } from '@/utils/axiosInstance'
 import { blobErrorMessage, openBlobInNewTab } from '@/utils/fileDownload'
 import {
   addExpenseLine,
@@ -57,11 +64,35 @@ import {
   sendForApproval,
   setExpenseClosed,
 } from './expenseApi'
+import { approveExpenseLines, rejectExpenseLines } from '@/pages/Approvals/approvalsApi'
+import BillCard from './BillCard'
+import { expenseFillingUrl, readJobNav } from './jobNav'
+import PayDialog from './PayDialog'
+import ReasonDialog from './ReasonDialog'
 
-// Expense Filling of one shipment (old /ExpenseFile/ExpenseForm), opened from the "Filling" link of the list.
+// Expense Filling of one shipment (old /ExpenseFile/ExpenseForm), opened from the "Filling" link of the list or from
+// the Work Queue page. Approvers approve / reject the lines and the bill here (old expenseApprovalForm / billApproveForm),
+// accounts pay the lines that wait for them (old Account viewExpenses).
 
-const TYPE_PAGE = { import: PAGES.importOperation, export: PAGES.exportOperation }
-const LIST_PATH = { import: '/import-operation', export: '/export-operation' }
+// console = a break bulk console of the Console tab (lines only saved; released instead of sent for approval)
+const TYPE_PAGE = { import: PAGES.importOperation, export: PAGES.exportOperation, console: PAGES.importConsole }
+const LIST_PATH = {
+  import: '/import-operation',
+  export: '/export-operation',
+  console: '/import-operation?view=console',
+}
+const NUMBER_LABEL = { import: 'BE', export: 'SB', console: 'Shipment' }
+const QUEUE_TABS = ['expenses', 'bills', 'accounts']
+
+// opened from a Work Queue tab: once that tab's work on the job is finished, the next job of the tab's page opens
+const DONE_TAB = { pay: 'accounts', approve: 'expenses', reject: 'expenses', bill: 'bills' }
+const TAB_WORK_LEFT = {
+  accounts: (data) => data.expenses.some((row) => row.payable),
+  expenses: (data) => data.expenses.some((row) => row.stage === 'withDirector'),
+  bills: (data) => data.bill?.state === 'pending',
+}
+const ADVANCE_DELAY_MS = 1200
+const jobLabel = (job) => `${NUMBER_LABEL[job.recordType] || 'BE'} ${job.beNo || job.shipmentId}`
 
 // the shipment's document columns -> the document kinds the list's c / f / b / g links use
 const DOCUMENT_KIND = {
@@ -74,8 +105,9 @@ const DOCUMENT_KIND = {
 // where a saved line is now: the old page's sections, one tab each
 const STAGES = {
   saved: { label: 'Saved', tab: 'Saved (not sent)', variant: 'info' },
-  inAccount: { label: 'Sent to account', tab: 'Sent to account', variant: 'secondary' },
-  billPending: { label: 'Bill pending', tab: 'Bill pending', variant: 'warning' },
+  withDirector: { label: 'With director', tab: 'With director', variant: 'warning' },
+  inAccount: { label: 'In accounts', tab: 'In accounts', variant: 'secondary' },
+  billPending: { label: 'Paid / bill pending', tab: 'Bill pending', variant: 'info' },
   billed: { label: 'Billed', tab: 'Billed', variant: 'success' },
   rejected: { label: 'Rejected', tab: 'Rejected', variant: 'destructive' },
 }
@@ -97,30 +129,48 @@ function Fact({ label, value, wide }) {
 /** Closed by default: the header shows the main facts, the rest opens on a click. */
 function ShipmentFacts({ shipment, recordType, numberLabel }) {
   const [open, setOpen] = useState(false)
-  const facts = [
-    ['Importer / Exporter', shipment.partyName, true],
-    [`${numberLabel} No`, shipment.beNo],
-    [`${numberLabel} Date`, shipment.beDate],
-    ['Job Id', shipment.jobId],
-    ['Port', shipment.portCode],
-    ['MAWB / MBL', shipment.mawbNo],
-    ['HAWB / HBL', shipment.hawbNo],
-    ['Docket No', shipment.docketNo],
-    ['Agent', shipment.clientName],
-    ['Assess. value', shipment.assessableValue],
-    ['Duty', shipment.dutyValue],
-  ]
+  const isConsole = recordType === 'console'
+  const facts = isConsole
+    ? [
+        ['Party', shipment.partyName, true],
+        ['Shipment No', shipment.beNo],
+        ['Shipment Date', shipment.beDate],
+        ['Docket No', shipment.docketNo],
+        ['Sub Party', shipment.subPartyName],
+        ['MAWB No', shipment.mawbNo],
+        ['HAWB No', shipment.hawbNo],
+        ['Qty HAWB', shipment.quantityHawb],
+        ['Flight', [shipment.flightNo, shipment.flightDate].filter(Boolean).join(' · ')],
+        ['IGM', [shipment.igmNo, shipment.igmDate].filter(Boolean).join(' · ')],
+        ['Origin → Dest.', `${shipment.origin || '—'} → ${shipment.destination || '—'}`],
+        ['Chargeable WT', shipment.chargableWT],
+      ]
+    : [
+        ['Importer / Exporter', shipment.partyName, true],
+        [`${numberLabel} No`, shipment.beNo],
+        [`${numberLabel} Date`, shipment.beDate],
+        ['Job Id', shipment.jobId],
+        ['Port', shipment.portCode],
+        ['MAWB / MBL', shipment.mawbNo],
+        ['HAWB / HBL', shipment.hawbNo],
+        ['Docket No', shipment.docketNo],
+        ['Agent', shipment.clientName],
+        ['Assess. value', shipment.assessableValue],
+        ['Duty', shipment.dutyValue],
+      ]
   const row = {
     id: shipment.id,
     beType: shipment.beType,
     documents: shipment.documents.map((column) => DOCUMENT_KIND[column]),
   }
-  const summary = [
-    shipment.partyName,
-    `${numberLabel} ${shipment.beNo} · ${shipment.beDate}`,
-    `Job ${shipment.jobId || '—'}`,
-    `Duty ${shipment.dutyValue || '—'}`,
-  ]
+  const summary = isConsole
+    ? [shipment.partyName, `Console ${shipment.beNo} · ${shipment.beDate}`, `MAWB ${shipment.mawbNo || '—'}`]
+    : [
+        shipment.partyName,
+        `${numberLabel} ${shipment.beNo} · ${shipment.beDate}`,
+        `Job ${shipment.jobId || '—'}`,
+        `Duty ${shipment.dutyValue || '—'}`,
+      ]
   return (
     <div className="tw:overflow-hidden tw:rounded-lg tw:border tw:border-primary/55 tw:bg-card">
       <button
@@ -144,7 +194,7 @@ function ShipmentFacts({ shipment, recordType, numberLabel }) {
             </span>
           ))}
         </span>
-        {shipment.isClosed && <Badge variant="success">Expenses closed</Badge>}
+        {shipment.isClosed && <Badge variant="success">{isConsole ? 'Released' : 'Expenses closed'}</Badge>}
         <span className="tw:shrink-0 tw:text-[11px] tw:font-medium tw:text-primary">{open ? 'Hide' : 'Show all'}</span>
       </button>
       {open && (
@@ -155,7 +205,7 @@ function ShipmentFacts({ shipment, recordType, numberLabel }) {
             ))}
           </div>
           <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">
-            <BoeLinksCell row={row} recordType={recordType} />
+            {!isConsole && <BoeLinksCell row={row} recordType={recordType} />}
             {shipment.isClosed && (
               <span className="tw:text-[11px] tw:text-muted-foreground">Use “Open again” to add more expenses.</span>
             )}
@@ -200,6 +250,7 @@ const shipmentValues = (shipment) => ({
 
 /** The body of the "Add expense" popup: the shipment's file fields and one expense line. */
 function ExpenseForm({ data, recordType, id, onClose, onSaved }) {
+  const isConsole = recordType === 'console'
   const clients = useOptions('clients')
   const users = useOptions('users')
   const cargoTypes = useOptions('cargo-types')
@@ -266,7 +317,8 @@ function ExpenseForm({ data, recordType, id, onClose, onSaved }) {
   return (
     <>
       <DialogBody className="tw:flex tw:flex-col tw:gap-3">
-        <section className="tw:flex tw:flex-col tw:gap-2">
+        {/* a console keeps its facts on the console itself (Edit on the list) */}
+        <section className={cn('tw:flex tw:flex-col tw:gap-2', isConsole && 'tw:hidden')}>
           <p className="tw:text-[12px] tw:font-semibold tw:text-strip-title">Shipment</p>
           <div className="tw:grid tw:grid-cols-1 tw:gap-2 tw:sm:grid-cols-2 tw:md:grid-cols-3">
             <FormField label="Cargo Type">
@@ -330,7 +382,7 @@ function ExpenseForm({ data, recordType, id, onClose, onSaved }) {
           </div>
         </section>
 
-        <section className="tw:flex tw:flex-col tw:gap-2 tw:border-t tw:border-border tw:pt-3">
+        <section className={cn('tw:flex tw:flex-col tw:gap-2', !isConsole && 'tw:border-t tw:border-border tw:pt-3')}>
           <p className="tw:text-[12px] tw:font-semibold tw:text-strip-title">Expense line</p>
           <div className="tw:grid tw:grid-cols-1 tw:gap-2 tw:sm:grid-cols-2 tw:md:grid-cols-3">
             <FormField label="Charge Type *" className="tw:sm:col-span-2">
@@ -344,9 +396,11 @@ function ExpenseForm({ data, recordType, id, onClose, onSaved }) {
             <FormField label="Amount *">
               <Input value={line.amount} onChange={setL('amount')} inputMode="decimal" placeholder="0.00" />
             </FormField>
-            <FormField label="Date">
-              <DateInput value={line.date} onValueChange={setL('date')} />
-            </FormField>
+            {!isConsole && (
+              <FormField label="Date">
+                <DateInput value={line.date} onValueChange={setL('date')} />
+              </FormField>
+            )}
             <FormField label="Receipt">
               <Segmented
                 options={['Receipted', 'Non-Receipted']}
@@ -369,28 +423,32 @@ function ExpenseForm({ data, recordType, id, onClose, onSaved }) {
                 </span>
               )}
             </FormField>
-            <FormField label="Expense By">
-              <SearchSelect
-                options={users}
-                value={line.expenseById}
-                onValueChange={pickExpenseBy}
-                placeholder="Who paid"
-              />
-            </FormField>
-            <FormField label="Narration">
-              <Input value={line.narration} onChange={setL('narration')} maxLength={1000} />
-            </FormField>
-            <FormField label="Director approval?">
-              <label className="tw:flex tw:h-7 tw:items-center tw:gap-2 tw:text-[12px]">
-                <Switch checked={line.directorApproval} onCheckedChange={setL('directorApproval')} />
-                {line.directorApproval ? 'Yes' : 'No'}
-              </label>
-            </FormField>
+            {!isConsole && (
+              <>
+                <FormField label="Expense By">
+                  <SearchSelect
+                    options={users}
+                    value={line.expenseById}
+                    onValueChange={pickExpenseBy}
+                    placeholder="Who paid"
+                  />
+                </FormField>
+                <FormField label="Narration">
+                  <Input value={line.narration} onChange={setL('narration')} maxLength={1000} />
+                </FormField>
+                <FormField label="Director approval?">
+                  <label className="tw:flex tw:h-7 tw:items-center tw:gap-2 tw:text-[12px]">
+                    <Switch checked={line.directorApproval} onCheckedChange={setL('directorApproval')} />
+                    {line.directorApproval ? 'Yes' : 'No'}
+                  </label>
+                </FormField>
+              </>
+            )}
           </div>
-          {(charge?.directToBill || charge?.needsDirector) && (
+          {(charge?.directToBill || (charge?.needsDirector && !isConsole)) && (
             <p className="tw:text-[11px] tw:text-muted-foreground">
               {charge?.directToBill && 'This charge goes straight to billing. '}
-              {charge?.needsDirector && 'This charge waits for the director’s approval.'}
+              {charge?.needsDirector && !isConsole && 'This charge waits for the director’s approval.'}
             </p>
           )}
         </section>
@@ -410,9 +468,81 @@ function ExpenseForm({ data, recordType, id, onClose, onSaved }) {
   )
 }
 
-function ExpenseLines({ data, recordType, id, onChanged }) {
+/** The stage badge of a line; the director's reject reason / approval in its tooltip. */
+function StageCell({ row }) {
+  const stage = STAGES[row.stage]
+  const badge = <Badge variant={stage.variant}>{row.stage === 'rejected' ? 'Rejected' : stage.label}</Badge>
+  const approved = row.directorActed && row.stage !== 'rejected'
+  const hint =
+    row.stage === 'rejected'
+      ? `Rejected by ${row.approvedBy || 'the director'}: ${row.directorRemark || 'no reason given'}`
+      : approved
+        ? `Approved by ${row.approvedBy || 'the director'}${row.directorRemark ? `: ${row.directorRemark}` : ''}`
+        : ''
+  return (
+    <span className="tw:inline-flex tw:items-center tw:gap-1">
+      {hint ? (
+        <Hint text={hint}>
+          <span className="tw:inline-flex">{badge}</span>
+        </Hint>
+      ) : (
+        badge
+      )}
+      {approved && <Badge variant="success">Director OK</Badge>}
+      {row.stage === 'saved' && row.needsDirector && <Badge variant="outline">Needs director</Badge>}
+    </span>
+  )
+}
+
+/** onDone(kind, amount) after an approve / reject / payment (the page may move on to the next job) */
+function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
   const [tab, setTab] = useState('all')
   const [busyId, setBusyId] = useState(null)
+  const [rejecting, setRejecting] = useState(null)
+  const [picked, setPicked] = useState([])
+  const [paying, setPaying] = useState(null)
+  const canApprove = data.canApproveExpense
+  const pendingRows = data.expenses.filter((row) => row.stage === 'withDirector')
+  const pendingTotal = pendingRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
+  // accounts: lines waiting for them get a tick and a Pay button; ticks of lines no longer payable drop out
+  const payableRows = data.canPay ? data.expenses.filter((row) => row.payable) : []
+  const pickedRows = payableRows.filter((row) => picked.includes(row.id))
+  const pickedTotal = pickedRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
+  const togglePick = (rowId) =>
+    setPicked((current) => (current.includes(rowId) ? current.filter((item) => item !== rowId) : [...current, rowId]))
+  const { shipment } = data
+  const paySubtitle = `${NUMBER_LABEL[recordType]} ${shipment.beNo} · ${shipment.beDate} · ${shipment.partyName || ''}`
+
+  const approve = async (rows) => {
+    setBusyId(rows.length === 1 ? rows[0].id : 'all')
+    try {
+      const result = await approveExpenseLines(
+        recordType,
+        id,
+        rows.map((row) => row.id),
+      )
+      notify.success(result.message, {
+        description: rows.length === 1 ? `${rows[0].charge} · ₹${rows[0].amount}` : money(pendingTotal),
+      })
+      onDone('approve')
+    } catch (error) {
+      notify.error('Not approved', { description: errorMessage(error) })
+      onChanged()
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const reject = async (reason) => {
+    try {
+      const result = await rejectExpenseLines(recordType, id, [rejecting.id], reason)
+      notify.success(result.message, { description: `${rejecting.charge} · ₹${rejecting.amount}` })
+      setRejecting(null)
+      onDone('reject')
+    } catch (error) {
+      notify.error('Not rejected', { description: errorMessage(error) })
+    }
+  }
   const counts = useMemo(
     () => data.expenses.reduce((all, row) => ({ ...all, [row.stage]: (all[row.stage] || 0) + 1 }), {}),
     [data.expenses],
@@ -452,42 +582,74 @@ function ExpenseLines({ data, recordType, id, onChanged }) {
       '—'
     )
 
+  const visiblePayable = rows.filter((row) => row.payable && data.canPay)
+  const allVisiblePicked = visiblePayable.length > 0 && visiblePayable.every((row) => picked.includes(row.id))
+  const somePicked = visiblePayable.some((row) => picked.includes(row.id))
+  const pickColumn = {
+    key: 'pick',
+    header: (
+      <Checkbox
+        aria-label="Tick all lines to pay"
+        checked={allVisiblePicked ? true : somePicked ? 'indeterminate' : false}
+        onCheckedChange={() =>
+          setPicked((current) =>
+            allVisiblePicked
+              ? current.filter((item) => !visiblePayable.some((row) => row.id === item))
+              : [...new Set([...current, ...visiblePayable.map((row) => row.id)])],
+          )
+        }
+        className="tw:border-primary/50"
+      />
+    ),
+    cell: (row) =>
+      row.payable ? (
+        <Checkbox
+          aria-label={`Tick ${row.charge}`}
+          checked={picked.includes(row.id)}
+          onCheckedChange={() => togglePick(row.id)}
+        />
+      ) : null,
+  }
+
   const columns = [
-    { key: 'sn', header: 'SN.', align: 'right', cell: (row, index) => index + 1 },
-    { key: 'charge', header: 'Charge Type' },
-    { key: 'narration', header: 'Narration' },
-    { key: 'amount', header: 'Amount', align: 'right' },
-    { key: 'type', header: 'Type' },
-    { key: 'paymode', header: 'Pay Mode' },
-    { key: 'date', header: 'Date' },
-    { key: 'receipt', header: 'View', cell: fileCell((row) => row.hasFile, 'receipt', 'Open the receipt', FileText) },
-    {
-      key: 'accountFile',
-      header: 'Account File',
-      cell: fileCell((row) => row.hasAccountFile, 'account', 'Open the account file', FileCheck),
-    },
-    { key: 'transactionNo', header: 'Transaction No' },
-    { key: 'approvedBy', header: 'Approve By' },
-    { key: 'operationPerson', header: 'Saved by' },
-    ...(tab === 'all'
-      ? [
-          {
-            key: 'stage',
-            header: 'Stage',
-            cell: (row) => (
-              <span className="tw:inline-flex tw:items-center tw:gap-1">
-                <Badge variant={STAGES[row.stage].variant}>{STAGES[row.stage].label}</Badge>
-                {row.needsDirector && row.stage !== 'billed' && <Badge variant="outline">Director</Badge>}
-              </span>
-            ),
-          },
-        ]
-      : []),
+    // tick box, S.No, then Action and the stage, so what waits and its buttons show without scrolling
+    ...(visiblePayable.length ? [pickColumn] : []),
+    { key: 'sn', header: 'S.No', align: 'right', cell: (row, index) => index + 1 },
     {
       key: 'actions',
-      header: '',
+      header: 'Action',
       cell: (row) =>
-        row.stage === 'saved' && !data.shipment.isClosed ? (
+        row.payable && data.canPay ? (
+          <IconButton
+            icon={Banknote}
+            label={`Pay ${row.charge}`}
+            size="icon-sm"
+            variant="outline"
+            className="tw:border-green-600/50 tw:text-green-600 tw:hover:bg-green-500/10 tw:hover:text-green-700"
+            onClick={() => setPaying([row])}
+          />
+        ) : row.stage === 'withDirector' && canApprove ? (
+          <span className="tw:flex tw:items-center tw:gap-1">
+            <IconButton
+              icon={busyId === row.id ? LoaderCircle : Check}
+              iconClassName={busyId === row.id ? 'tw:animate-spin' : ''}
+              label={`Approve ${row.charge}`}
+              size="icon-sm"
+              variant="outline"
+              className="tw:border-green-600/50 tw:text-green-600 tw:hover:bg-green-500/10 tw:hover:text-green-700"
+              disabled={Boolean(busyId)}
+              onClick={() => approve([row])}
+            />
+            <IconButton
+              icon={X}
+              label={`Reject ${row.charge}`}
+              size="icon-sm"
+              variant="destructive"
+              disabled={Boolean(busyId)}
+              onClick={() => setRejecting(row)}
+            />
+          </span>
+        ) : row.stage === 'saved' && !data.shipment.isClosed && data.canEdit ? (
           <IconButton
             icon={busyId === row.id ? LoaderCircle : Trash2}
             iconClassName={busyId === row.id ? 'tw:animate-spin' : ''}
@@ -499,6 +661,30 @@ function ExpenseLines({ data, recordType, id, onChanged }) {
           />
         ) : null,
     },
+    ...(tab === 'all'
+      ? [
+          {
+            key: 'stage',
+            header: 'Stage',
+            cell: (row) => <StageCell row={row} />,
+          },
+        ]
+      : []),
+    { key: 'charge', header: 'Charge Type' },
+    ...(recordType === 'console' ? [] : [{ key: 'narration', header: 'Narration' }]),
+    { key: 'amount', header: 'Amount', align: 'right' },
+    ...(recordType === 'console' ? [] : [{ key: 'type', header: 'Type' }]),
+    { key: 'paymode', header: 'Pay Mode' },
+    { key: 'date', header: 'Date' },
+    { key: 'receipt', header: 'View', cell: fileCell((row) => row.hasFile, 'receipt', 'Open the receipt', FileText) },
+    {
+      key: 'accountFile',
+      header: 'Account File',
+      cell: fileCell((row) => row.hasAccountFile, 'account', 'Open the account file', FileCheck),
+    },
+    { key: 'transactionNo', header: 'Transaction No' },
+    { key: 'approvedBy', header: 'Approve By' },
+    { key: 'operationPerson', header: 'Saved by' },
   ]
 
   // only the stages that have lines get a tab (plus the one open now)
@@ -520,9 +706,22 @@ function ExpenseLines({ data, recordType, id, onChanged }) {
             ))}
           </TabsList>
         </Tabs>
-        <Badge variant="info">
-          {rows.length} lines · {money(total)}
-        </Badge>
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">
+          {payableRows.length > 0 && (
+            <Button variant="default" disabled={!pickedRows.length} onClick={() => setPaying(pickedRows)}>
+              <Banknote /> Pay selected ({pickedRows.length}) · {money(pickedTotal)}
+            </Button>
+          )}
+          {canApprove && pendingRows.length > 1 && (
+            <Button variant="default" disabled={Boolean(busyId)} onClick={() => approve(pendingRows)}>
+              {busyId === 'all' ? <LoaderCircle className="tw:animate-spin" /> : <CheckCheck />} Approve all{' '}
+              {pendingRows.length} waiting · {money(pendingTotal)}
+            </Button>
+          )}
+          <Badge variant="info">
+            {rows.length} lines · {money(total)}
+          </Badge>
+        </div>
       </div>
       <div className="tw:overflow-auto">
         <DataTable
@@ -532,26 +731,139 @@ function ExpenseLines({ data, recordType, id, onChanged }) {
           className="tw:whitespace-nowrap"
         />
       </div>
+      <ReasonDialog
+        open={Boolean(rejecting)}
+        title="Reject expense line"
+        description={rejecting ? `${rejecting.charge} · ₹${rejecting.amount} · ${rejecting.narration || ''}` : ''}
+        label="Reason"
+        placeholder="Why is this expense not approved?"
+        confirmLabel="Reject"
+        confirmIcon={X}
+        onConfirm={reject}
+        onClose={() => setRejecting(null)}
+      />
+      <PayDialog
+        open={Boolean(paying)}
+        lines={paying || []}
+        subtitle={paySubtitle}
+        recordType={recordType}
+        id={id}
+        onPaid={(paid) => {
+          setPicked([])
+          if (paid) onDone('pay', paid.total)
+          else onChanged()
+        }}
+        onClose={() => setPaying(null)}
+      />
     </div>
   )
 }
 
-function ExpenseFillingPage({ recordType, id }) {
+/**
+ * Previous / next job of the list page the job was opened from (Work Queue tab, or the Import / Export / Console list):
+ * Alt+← / Alt+→ too. The next job is loaded ahead, so it opens at once.
+ */
+function useJobSteps(recordType, id, back) {
+  const navigate = useNavigate()
+  const [jobs] = useState(() => readJobNav(back || recordType))
+  const position = jobs.findIndex((job) => job.recordType === recordType && job.shipmentId === id)
+  const previous = position > 0 ? jobs[position - 1] : null
+  const next = position >= 0 ? jobs[position + 1] || null : null
+  const goTo = useCallback((job) => navigate(expenseFillingUrl(job, back), { replace: true }), [navigate, back])
+
+  useEffect(() => {
+    if (next) prefetchApi(`/expense/${next.recordType}/${next.shipmentId}`)
+  }, [next])
+
+  useEffect(() => {
+    if (position < 0) return
+    const onKey = (event) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      // Alt+← is also the browser's Back: on this page it steps through the jobs
+      event.preventDefault()
+      const target = event.key === 'ArrowLeft' ? previous : next
+      if (target) goTo(target)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [position, previous, next, goTo])
+
+  return { jobs, position, previous, next, goTo }
+}
+
+function JobSteps({ steps }) {
+  const { jobs, position, previous, next, goTo } = steps
+  if (position < 0 || jobs.length < 2) return null
+  return (
+    <span className="tw:inline-flex tw:items-center tw:gap-0.5">
+      <IconButton
+        icon={ChevronLeft}
+        label={previous ? `Previous job: ${jobLabel(previous)} (Alt+←)` : 'First job on this page'}
+        variant="outline"
+        disabled={!previous}
+        onClick={() => goTo(previous)}
+      />
+      <span className="tw:px-1 tw:text-[12px] tw:whitespace-nowrap tw:text-muted-foreground tw:tabular-nums">
+        {position + 1} of {jobs.length}
+      </span>
+      <IconButton
+        icon={ChevronRight}
+        label={next ? `Next job: ${jobLabel(next)} (Alt+→)` : 'Last job on this page'}
+        variant="outline"
+        disabled={!next}
+        onClick={() => goTo(next)}
+      />
+    </span>
+  )
+}
+
+function ExpenseFillingPage({ recordType, id, back }) {
+  const navigate = useNavigate()
   const [data, setData] = useState(null)
   const [busy, setBusy] = useState('')
   const [adding, setAdding] = useState(false)
+  const steps = useJobSteps(recordType, id, back)
+  const advanceTimer = useRef(null)
 
   const load = useCallback(async () => {
     try {
-      setData(await fetchExpenseFile(recordType, id))
+      const fresh = await fetchExpenseFile(recordType, id)
+      setData(fresh)
+      return fresh
     } catch (error) {
       notify.error('Expense file not loaded', { description: errorMessage(error) })
+      return null
     }
   }, [recordType, id])
 
   useEffect(() => {
     load()
   }, [load])
+
+  useEffect(() => () => clearTimeout(advanceTimer.current), [])
+
+  // the Work Queue tab's work on this job is finished: open the next job of its page, or go back to the tab
+  const done = async (kind, amount) => {
+    const fresh = await load()
+    if (!fresh || !back || DONE_TAB[kind] !== back || steps.position < 0 || TAB_WORK_LEFT[back](fresh)) return
+    const { next } = steps
+    if (!next) {
+      notify.success('All jobs on this page done')
+      return navigate(`/approvals/${back}`)
+    }
+    const thisJob = expenseFillingUrl({ recordType, shipmentId: id }, back)
+    notify.success(`${kind === 'pay' ? `Paid ${money(amount)}.` : 'Job done.'} Opening next job (${jobLabel(next)})`, {
+      action: {
+        label: 'Stay',
+        onClick: () => {
+          clearTimeout(advanceTimer.current)
+          navigate(thisJob, { replace: true })
+        },
+      },
+    })
+    advanceTimer.current = setTimeout(() => steps.goTo(next), ADVANCE_DELAY_MS)
+  }
 
   const run = async (name, task, success) => {
     setBusy(name)
@@ -568,7 +880,8 @@ function ExpenseFillingPage({ recordType, id }) {
 
   const shipment = data?.shipment
   const savedCount = data?.expenses.filter((row) => row.stage === 'saved').length || 0
-  const numberLabel = recordType === 'import' ? 'BE' : 'SB'
+  const numberLabel = NUMBER_LABEL[recordType]
+  const isConsole = recordType === 'console'
 
   return (
     <div className="tw:flex tw:w-full tw:flex-col tw:gap-2">
@@ -576,23 +889,30 @@ function ExpenseFillingPage({ recordType, id }) {
         icon={Wallet}
         title="Expense Filling"
         info={
-          shipment
-            ? `${numberLabel} ${shipment.beNo} · ${shipment.beDate} · Job ${shipment.jobId || '—'}`
-            : 'Loading...'
+          !shipment
+            ? 'Loading...'
+            : isConsole
+              ? `Console ${shipment.beNo} · ${shipment.beDate} · ${shipment.partyName || '—'}`
+              : `${numberLabel} ${shipment.beNo} · ${shipment.beDate} · Job ${shipment.jobId || '—'}`
         }
       >
         <Button variant="outline" asChild>
-          <Link to={LIST_PATH[recordType]}>
-            <ArrowLeft /> Back to list
+          <Link to={back ? `/approvals/${back}` : LIST_PATH[recordType]}>
+            <ArrowLeft /> {back ? 'Back to work queue' : 'Back to list'}
           </Link>
         </Button>
-        {shipment && (
+        <JobSteps steps={steps} />
+        {shipment && data.canEdit && (
           <Button
             variant="outline"
             disabled={busy === 'close'}
             onClick={() =>
               run('close', () => setExpenseClosed(recordType, id, !shipment.isClosed), {
-                title: shipment.isClosed ? 'Expenses opened again' : 'Expenses closed',
+                title: shipment.isClosed
+                  ? `${isConsole ? 'Console' : 'Expenses'} opened again`
+                  : isConsole
+                    ? 'Console released'
+                    : 'Expenses closed',
                 description: `${numberLabel} ${shipment.beNo}`,
               })
             }
@@ -604,27 +924,29 @@ function ExpenseFillingPage({ recordType, id }) {
             ) : (
               <Lock />
             )}
-            {shipment.isClosed ? 'Open again' : 'Expense close'}
+            {shipment.isClosed ? 'Open again' : isConsole ? 'Release' : 'Expense close'}
           </Button>
         )}
-        {shipment && !shipment.isClosed && (
+        {shipment && data.canEdit && !shipment.isClosed && (
           <>
-            <Hint text={savedCount ? `Send ${savedCount} saved line(s) to accounts` : 'Add an expense line first'}>
-              <span className="tw:inline-flex">
-                <Button
-                  variant="outline"
-                  disabled={!savedCount || busy === 'send'}
-                  onClick={() =>
-                    run('send', () => sendForApproval(recordType, id, shipment.docketNo), {
-                      title: 'Sent for approval',
-                      description: `${savedCount} line(s) moved to accounts`,
-                    })
-                  }
-                >
-                  {busy === 'send' ? <LoaderCircle className="tw:animate-spin" /> : <Send />} Send for approval
-                </Button>
-              </span>
-            </Hint>
+            {!isConsole && (
+              <Hint text={savedCount ? `Send ${savedCount} saved line(s) to accounts` : 'Add an expense line first'}>
+                <span className="tw:inline-flex">
+                  <Button
+                    variant="outline"
+                    disabled={!savedCount || busy === 'send'}
+                    onClick={() =>
+                      run('send', () => sendForApproval(recordType, id, shipment.docketNo), {
+                        title: 'Sent for approval',
+                        description: `${savedCount} line(s) moved to accounts`,
+                      })
+                    }
+                  >
+                    {busy === 'send' ? <LoaderCircle className="tw:animate-spin" /> : <Send />} Send for approval
+                  </Button>
+                </span>
+              </Hint>
+            )}
             <Button variant="default" onClick={() => setAdding(true)}>
               <Plus /> Add expense
             </Button>
@@ -640,7 +962,8 @@ function ExpenseFillingPage({ recordType, id }) {
       ) : (
         <>
           <ShipmentFacts shipment={shipment} recordType={recordType} numberLabel={numberLabel} />
-          <ExpenseLines data={data} recordType={recordType} id={id} onChanged={load} />
+          {data.bill && <BillCard data={data} recordType={recordType} id={id} onChanged={load} onDone={done} />}
+          <ExpenseLines data={data} recordType={recordType} id={id} onChanged={load} onDone={done} />
           <Dialog open={adding} onOpenChange={setAdding}>
             <DialogContent className="tw:sm:max-w-3xl">
               <DialogHeader>
@@ -666,15 +989,23 @@ function ExpenseFillingPage({ recordType, id }) {
   )
 }
 
-/** /expense-filling?type=import&id=123 (the list's "Filling" link) */
+/** /expense-filling?type=import&id=123[&back=expenses|bills|accounts] (the list's "Filling" link, the Work Queue's "Open") */
 export default function ExpenseFilling() {
   const [params] = useSearchParams()
-  const recordType = params.get('type') === 'export' ? 'export' : 'import'
+  const recordType = ['export', 'console'].includes(params.get('type')) ? params.get('type') : 'import'
   const id = Number(params.get('id'))
+  const back = QUEUE_TABS.includes(params.get('back')) ? params.get('back') : null
+  // approvers and accounts open it from the Work Queue without the Import / Export page; the server checks every action again
   return (
-    <RequirePage page={TYPE_PAGE[recordType]}>
+    <RequirePage
+      page={
+        recordType === 'console'
+          ? [PAGES.importConsole, PAGES.approvalBill]
+          : [TYPE_PAGE[recordType], PAGES.approvalExpense, PAGES.approvalBill, PAGES.accountPay]
+      }
+    >
       {id > 0 ? (
-        <ExpenseFillingPage key={`${recordType}-${id}`} recordType={recordType} id={id} />
+        <ExpenseFillingPage key={`${recordType}-${id}`} recordType={recordType} id={id} back={back} />
       ) : (
         <p className="tw:text-[13px] tw:text-muted-foreground">Open this page from the “Filling” link of a shipment.</p>
       )}

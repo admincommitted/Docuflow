@@ -105,3 +105,36 @@ export async function fetchChallan(recordType, id) {
   const { data } = await axiosInstance.get(`${rowUrl(recordType, id)}/challan`, { responseType: 'blob' })
   return data
 }
+
+// ---- Console (break bulk) tab ----
+
+/** params { status: 'open' | 'released', from, to, search, page, pageSize } -> { rows, total, page, pageSize } */
+export async function fetchConsoles(params) {
+  const { data } = await axiosInstance.get('/consoles', { params })
+  return data.data
+}
+
+/** -> { console, warnings } */
+export async function saveConsole(id, values) {
+  const { data } = id
+    ? await axiosInstance.put(`/consoles/${id}`, values)
+    : await axiosInstance.post('/consoles', values)
+  return data.data
+}
+
+export async function uploadConsoleDocs(id, files) {
+  const { data } = await axiosInstance.post(`/consoles/${id}/docs`, filesForm(files))
+  return data.data
+}
+
+export async function fetchConsoleDocsZip(id) {
+  const response = await axiosInstance.get(`/consoles/${id}/docs/zip`, { responseType: 'blob' })
+  const disposition = response.headers['content-disposition'] || ''
+  const fileName = /filename="?([^";]+)"?/i.exec(disposition)?.[1] || `console_${id}_documents.zip`
+  return { blob: response.data, fileName }
+}
+
+export async function fetchConsoleReport(params) {
+  const { data } = await axiosInstance.get('/consoles/report', { params, responseType: 'blob' })
+  return data
+}

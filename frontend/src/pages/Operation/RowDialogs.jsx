@@ -32,6 +32,7 @@ import {
   saveDetails,
   saveStatus,
 } from './operationApi'
+import ConsoleForm from './ConsoleForm'
 
 // The popups of the Info icons. One is open at a time: <RowDialogs action={{ kind, row }} ... />
 
@@ -441,6 +442,11 @@ function DeleteConfirm({ row, recordType, numberLabel, onClose, onSaved }) {
   )
 }
 
+/** Import list: a new console prefilled from the job's row */
+function ConsoleFromJobForm({ row, onClose, onSaved }) {
+  return <ConsoleForm prefill={row} onClose={onClose} onSaved={onSaved} />
+}
+
 const DIALOGS = {
   details: {
     title: 'Update shipment details',
@@ -472,7 +478,23 @@ const DIALOGS = {
     size: 'tw:sm:max-w-xl',
     body: DeleteConfirm,
   },
+  // Console tab: row null = a new console
+  consoleForm: {
+    title: (row) => (row ? `Edit console ${row.beNo}` : 'New console'),
+    description: (row) =>
+      row ? `${row.beDate} · ${row.partyName || ''}` : 'Break bulk registration; the shipment no is given on save',
+    size: 'tw:sm:max-w-4xl',
+    body: ConsoleForm,
+  },
+  consoleFromJob: {
+    title: 'New console from this job',
+    description: (row) => `From BE ${row.beNo} · ${row.beDate} · ${row.partyName || ''}`,
+    size: 'tw:sm:max-w-4xl',
+    body: ConsoleFromJobForm,
+  },
 }
+
+const textOf = (value, row) => (typeof value === 'function' ? value(row) : value)
 
 /** action: { kind, row } or null */
 export default function RowDialogs({ action, recordType, numberLabel, onClose, onSaved }) {
@@ -483,8 +505,8 @@ export default function RowDialogs({ action, recordType, numberLabel, onClose, o
       {dialog && (
         <DialogContent className={cn('tw:max-h-[90vh]', dialog.size)}>
           <DialogHeader>
-            <DialogTitle>{dialog.title}</DialogTitle>
-            <DialogDescription>{dialog.description}</DialogDescription>
+            <DialogTitle>{textOf(dialog.title, action.row)}</DialogTitle>
+            <DialogDescription>{textOf(dialog.description, action.row)}</DialogDescription>
           </DialogHeader>
           <Body
             row={action.row}

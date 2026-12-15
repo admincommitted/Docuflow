@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   AlignLeft,
   Barcode,
+  Boxes,
   CircleCheck,
   CircleX,
   FolderDown,
@@ -27,7 +28,7 @@ import { fetchChallan, fetchDocument, fetchSupportingZip, uploadDocket, uploadSu
 const ICON = 'tw:size-6 tw:rounded-md'
 
 /** Info: the old row icons. onAction(kind) opens that popup on the page. */
-export function InfoCell({ row, recordType, canDelete, onAction }) {
+export function InfoCell({ row, recordType, canDelete, canMakeConsole, onAction }) {
   // delivery challan: an HTML page (two copies on A4) that opens in a new tab, ready to print
   const printChallan = async () => {
     try {
@@ -73,6 +74,15 @@ export function InfoCell({ row, recordType, canDelete, onAction }) {
         className={cn(ICON, 'tw:text-indigo-600 tw:hover:bg-indigo-500/10')}
         onClick={printChallan}
       />
+      {canMakeConsole && (
+        <IconButton
+          icon={Boxes}
+          label="Make console from this job"
+          size="icon-sm"
+          className={cn(ICON, 'tw:text-amber-600 tw:hover:bg-amber-500/10')}
+          onClick={() => onAction('makeConsole', row)}
+        />
+      )}
       {canDelete && (
         <IconButton
           icon={Trash2}
@@ -103,13 +113,18 @@ const Done = ({ label }) => (
 )
 
 /** Docs: the uploaded supporting documents as one zip. */
-export function DocsCell({ row, recordType }) {
+export function DocsCell({
+  row,
+  recordType,
+  hasDocs = row.hasSupportingDocs,
+  fetchZip = () => fetchSupportingZip(recordType, row.id),
+}) {
   const [zipping, setZipping] = useState(false)
-  if (!row.hasSupportingDocs) return <Missing label="No supporting documents yet" />
+  if (!hasDocs) return <Missing label="No supporting documents yet" />
   const download = async () => {
     setZipping(true)
     try {
-      const { blob, fileName } = await fetchSupportingZip(recordType, row.id)
+      const { blob, fileName } = await fetchZip()
       saveBlob(blob, fileName)
       notify.success('Download started', { description: fileName })
     } catch (error) {
@@ -131,7 +146,7 @@ export function DocsCell({ row, recordType }) {
   )
 }
 
-function UploadButton({ label, icon, multiple, upload, onDone, successTitle }) {
+export function UploadButton({ label, icon, multiple, upload, onDone, successTitle }) {
   const [busy, setBusy] = useState(false)
   const send = async (files) => {
     if (!files.length) return
@@ -237,7 +252,7 @@ export function BoeLinksCell({ row, recordType }) {
 }
 
 /** Expense: opens the expense filling page of this shipment; tick / cross = already filled or not. */
-export function ExpenseCell({ row, recordType }) {
+export function ExpenseCell({ row, recordType, hasExpense = row.hasExpense }) {
   return (
     <div className="tw:flex tw:items-center tw:gap-1">
       <Hint text="Open expense filling">
@@ -248,7 +263,7 @@ export function ExpenseCell({ row, recordType }) {
           Filling
         </Link>
       </Hint>
-      {row.hasExpense ? <Done label="Expenses filled" /> : <Missing label="Expenses not filled yet" />}
+      {hasExpense ? <Done label="Expenses filled" /> : <Missing label="Expenses not filled yet" />}
     </div>
   )
 }

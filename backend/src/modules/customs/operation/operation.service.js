@@ -71,7 +71,7 @@ async function shipmentById(recordTypeKey, id) {
 function existingFile(storedPath) {
   const fullPath = physicalPathOf(storedPath);
   if (!fullPath || !fs.existsSync(fullPath)) {
-    throw new NotFoundError('The file is not on this server (documents are kept on the office server).');
+    throw new NotFoundError('File not found.');
   }
   return fullPath;
 }
@@ -87,10 +87,17 @@ export async function documentOf(recordTypeKey, id, kind) {
 /** The supporting documents uploaded for a row (old "Docs" zip), as paths that exist on this server. */
 export async function supportingDocumentsOf(recordTypeKey, id) {
   const shipment = await shipmentById(recordTypeKey, id);
-  const rows = await execObjects(sql`EXEC downloadSupporting @emailId = ${id}`);
+  // as old downloadSupporting, but the old console pages saved their documents under the console's own id in the same
+  // column, so a console document whose number is not this job's is left out of the job's zip
+  const rows = await execObjects(sql`
+    SELECT sd.Docs_Url FROM ShippingDocs sd
+    WHERE sd.Email_Configuration_Id = ${id}
+      AND NOT EXISTS (SELECT 1 FROM consoleShipment cs
+        WHERE cs.id = sd.Email_Configuration_Id AND cs.shipmentNo = sd.BE_or_SE_No
+          AND ISNULL(sd.BE_or_SE_No, '') <> ISNULL(${shipment.beNo}, ''))`);
   const files = rows
     .map((row) => physicalPathOf(row.Docs_Url ?? row.docs_Url ?? row.docsUrl))
     .filter((fullPath) => fullPath && fs.existsSync(fullPath));
-  if (!files.length) throw new NotFoundError('No supporting documents found on this server for this row.');
+  if (!files.length) throw new NotFoundError('No supporting documents found for this row.');
   return { files, zipName: `${String(shipment.beNo || id).replace(/[^\w-]/g, '_')}_documents.zip` };
 }

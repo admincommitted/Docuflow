@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowUpRight, RefreshCw } from 'lucide-react'
-import { Button, Hint, Skeleton } from '@/components/ui'
+import { Button, Hint, Skeleton, Tabs, TabsList, TabsTrigger } from '@/components/ui'
 import { notify } from '@/components/ui/notify'
 import { cn } from '@/lib/utils'
+import { PAGES } from '@/routes/pages'
 import { useAuthStore } from '@/store'
-import { errorMessage } from '@/utils/axiosInstance'
+import { clearApiCache, errorMessage } from '@/utils/axiosInstance'
 import { CARD_TONES } from './cardTones'
 import { fetchDashboardCounts } from './dashboardApi'
 import { CARD_GROUPS } from './dashboardCards'
@@ -14,6 +15,9 @@ import { CARD_GROUPS } from './dashboardCards'
 const TONE_START = CARD_GROUPS.map((_, index) =>
   CARD_GROUPS.slice(0, index).reduce((sum, group) => sum + group.cards.length, 0),
 )
+
+// recharts loads only with the Analytics tab
+const Analytics = lazy(() => import('./Analytics'))
 
 const numberFormat = new Intl.NumberFormat('en-IN')
 const dateFormat = new Intl.DateTimeFormat('en-IN', {
@@ -37,7 +41,7 @@ const greeting = () => {
   return 'Good evening'
 }
 
-// soft dots + two rings in the corner, so the cards are not plain
+// soft dots, so the cards are not plain
 const PATTERN =
   'tw:bg-linear-to-br tw:before:pointer-events-none tw:before:absolute tw:before:inset-0 tw:before:bg-[radial-gradient(currentColor_1px,transparent_1px)] tw:before:[background-size:12px_12px] tw:before:opacity-[0.06] tw:before:content-[""]'
 
@@ -49,18 +53,6 @@ function CountCard({ card, count, loading, pages, tone }) {
 
   const body = (
     <>
-      <span
-        className={cn(
-          'tw:pointer-events-none tw:absolute tw:-top-6 tw:-right-6 tw:size-20 tw:rounded-full tw:border-[10px]',
-          tone.ring,
-        )}
-      />
-      <span
-        className={cn(
-          'tw:pointer-events-none tw:absolute tw:-right-3 tw:-bottom-8 tw:size-16 tw:rounded-full tw:border-8',
-          tone.ring,
-        )}
-      />
       <div className="tw:relative tw:flex tw:items-start tw:justify-between tw:gap-2">
         {count?.label ? (
           <span className={cn('tw:truncate tw:text-[11px] tw:font-semibold tw:uppercase', tone.label)}>
@@ -119,7 +111,7 @@ function CountCard({ card, count, loading, pages, tone }) {
   )
 }
 
-export default function Dashboard() {
+function Overview() {
   const pages = useAuthStore((state) => state.pages)
   const userName = useAuthStore((state) => state.user?.name || '')
   const [result, setResult] = useState(lastResult)
@@ -176,7 +168,14 @@ export default function Dashboard() {
           </p>
         </div>
         <Hint text={result?.loadedAt ? `Numbers read at ${timeFormat.format(new Date(result.loadedAt))}` : null}>
-          <Button variant="outline" onClick={() => load(true)} disabled={loading || refreshing}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              clearApiCache()
+              load(true)
+            }}
+            disabled={loading || refreshing}
+          >
             <RefreshCw className={refreshing ? 'tw:animate-spin' : ''} /> Refresh
           </Button>
         </Hint>
@@ -199,6 +198,34 @@ export default function Dashboard() {
           </div>
         </section>
       ))}
+    </div>
+  )
+}
+
+// Analytics opens first for those who have it; ?tab=overview keeps the cards (the choice lives only in the address)
+export default function Dashboard() {
+  const canAnalytics = useAuthStore((state) => state.pages.includes(PAGES.dashboardAnalytics))
+  const [params, setParams] = useSearchParams()
+  if (!canAnalytics) return <Overview />
+  const tab = params.get('tab') === 'overview' ? 'overview' : 'analytics'
+  return (
+    <div className="tw:flex tw:w-full tw:flex-col tw:gap-2">
+      <Tabs
+        value={tab}
+        onValueChange={(value) => setParams(value === 'overview' ? { tab: 'overview' } : {}, { replace: true })}
+      >
+        <TabsList>
+          <TabsTrigger value="analytics">Analytics</TabsTrigger>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {tab === 'analytics' ? (
+        <Suspense fallback={<Skeleton className="tw:h-40" />}>
+          <Analytics />
+        </Suspense>
+      ) : (
+        <Overview />
+      )}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Check, ChevronsUpDown, X } from 'lucide-react'
+import { Check, ChevronDown, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
@@ -52,13 +52,13 @@ function SearchSelect({
           data-required={required ? 'true' : undefined}
           data-filled={selected || value ? 'true' : undefined}
           className={cn(
-            'tw:flex tw:h-7 tw:w-full tw:min-w-0 tw:items-center tw:justify-between tw:gap-1 tw:rounded-md tw:border tw:border-input tw:bg-background tw:px-1.5 tw:py-0 tw:text-left tw:text-entry tw:font-normal tw:text-foreground tw:filter-none tw:outline-none tw:cursor-pointer tw:transition-[border-color,box-shadow] tw:duration-150 tw:hover:border-input-hover tw:focus-visible:border-ring tw:data-[state=open]:border-ring tw:disabled:cursor-not-allowed tw:disabled:opacity-60 tw:data-[required=true]:border-required-line',
+            'tw:flex tw:h-7 tw:w-full tw:min-w-0 tw:items-center tw:justify-between tw:gap-1.5 tw:rounded-md tw:border tw:border-input tw:bg-background tw:px-2 tw:py-0 tw:text-left tw:text-entry tw:font-normal tw:text-foreground tw:filter-none tw:outline-none tw:cursor-pointer tw:transition-[border-color,box-shadow] tw:duration-150 tw:hover:border-input-hover tw:focus-visible:border-ring tw:data-[state=open]:border-ring tw:disabled:cursor-not-allowed tw:disabled:opacity-60 tw:data-[required=true]:border-required-line',
             className,
           )}
         >
           <span
             data-float-placeholder={!selected && !value ? '' : undefined}
-            className={cn('tw:truncate', !selected && !value && 'tw:italic tw:text-muted-foreground/60')}
+            className={cn('tw:truncate', !selected && !value && 'tw:text-muted-foreground/60')}
           >
             {selected ? selected.label : value || placeholder}
           </span>
@@ -73,7 +73,7 @@ function SearchSelect({
                 }}
               />
             )}
-            <ChevronsUpDown className="tw:size-3.5 tw:opacity-60" />
+            <ChevronDown className={cn('tw:size-3.5 tw:transition-transform', open && 'tw:rotate-180')} />
           </span>
         </button>
       </PopoverTrigger>

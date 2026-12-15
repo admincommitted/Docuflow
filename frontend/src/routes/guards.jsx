@@ -10,10 +10,10 @@ export function RequireLogin() {
   return <Outlet />
 }
 
-/** One page: a user without it goes to their own first page. */
+/** One page (or a list: any one of them): a user without it goes to their own first page. */
 export function RequirePage({ page, children }) {
   const pages = useAuthStore((state) => state.pages)
-  if (!pages.includes(page)) return <Navigate to={homePathFor(pages)} replace />
+  if (![page].flat().some((needed) => pages.includes(needed))) return <Navigate to={homePathFor(pages)} replace />
   return children
 }
 

@@ -11,16 +11,28 @@ import { PAGES, homePathFor } from './pages'
 const Dashboard = lazy(() => import('@/pages/Dashboard/Dashboard'))
 const ImportOperation = lazy(() => import('@/pages/Operation/ImportOperation'))
 const ExportOperation = lazy(() => import('@/pages/Operation/ExportOperation'))
+const ManifestPage = lazy(() => import('@/pages/Manifest/ManifestPage'))
 const Profile = lazy(() => import('@/pages/Profile/Profile'))
 const Masters = lazy(() => import('@/pages/Masters/Masters'))
+const Dsr = lazy(() => import('@/pages/Dsr/DsrPage'))
+const WarehousePage = lazy(() => import('@/pages/Warehouse/WarehousePage'))
 const ManualEntry = lazy(() => import('@/pages/Manual/ManualEntry'))
+const ApprovalsPage = lazy(() => import('@/pages/Approvals/ApprovalsPage'))
 const ExpenseFilling = lazy(() => import('@/pages/Expense/ExpenseFilling'))
 
 const PROTECTED = [
   { path: '/dashboard', page: PAGES.dashboard, element: <Dashboard /> },
   { path: '/masters/:kind?', page: PAGES.masters, element: <Masters /> },
-  { path: '/import-operation', page: PAGES.importOperation, element: <ImportOperation /> },
+  { path: '/warehouse/:tab?', page: PAGES.warehouse, element: <WarehousePage /> },
+  { path: '/dsr/:tab?', page: PAGES.dsr, element: <Dsr /> },
+  {
+    path: '/import-operation',
+    page: [PAGES.importOperation, PAGES.importConsole],
+    element: <ImportOperation />,
+  },
+  { path: '/manifest', page: PAGES.manifest, element: <ManifestPage /> },
   { path: '/export-operation', page: PAGES.exportOperation, element: <ExportOperation /> },
+  { path: '/approvals/:tab?', page: PAGES.approvals, element: <ApprovalsPage /> },
   { path: '/profile', page: PAGES.profile, element: <Profile /> },
 ]
 
@@ -47,7 +59,7 @@ export default function RenderRoutes() {
             {PROTECTED.map(({ path, page, element }) => (
               <Route key={path} path={path} element={<RequirePage page={page}>{element}</RequirePage>} />
             ))}
-            {/* opened from a shipment's "Filling" link; the page checks Import / Export access itself */}
+            {/* opened from a shipment's "Filling" link or the Approvals page; the page checks access itself */}
             <Route path="/expense-filling" element={<ExpenseFilling />} />
             <Route path="/manual-entry" element={<ManualEntry />} />
             <Route path="*" element={<NotFound />} />

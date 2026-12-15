@@ -22,8 +22,10 @@ export function authenticate(req, res, next) {
   }
 }
 
-/** Only users allowed to open the given page (PAGES in modules/auth/permissions.js; the list is in the token). */
-export const requirePage = (page) => (req, res, next) => {
-  if (Array.isArray(req.user?.pages) && req.user.pages.includes(page)) return next();
-  return next(new ForbiddenError('You do not have access to this page'));
-};
+/** Only users allowed to open one of the given pages (PAGES in modules/auth/permissions.js; the list is in the token). */
+export const requirePage =
+  (...pages) =>
+  (req, res, next) => {
+    if (Array.isArray(req.user?.pages) && pages.some((page) => req.user.pages.includes(page))) return next();
+    return next(new ForbiddenError('You do not have access to this page'));
+  };

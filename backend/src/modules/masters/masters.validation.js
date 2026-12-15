@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { id, requiredText, text } from '../../core/validation/index.js';
 
 export const idParams = z.object({ id });
+export const activeBody = z.object({ active: z.boolean() });
 export const statusStepsQuery = z.object({ recordType: z.enum(['Import', 'Export']).default('Import') });
 
 export const chargeBody = z.object({

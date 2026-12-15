@@ -3,12 +3,23 @@ import * as expenseService from './expense.service.js';
 
 export async function expenseFile(req, res) {
   const { recordType, id } = req.valid.params;
-  ApiResponse.success(res, await expenseService.expenseFileOf(recordType, id));
+  ApiResponse.success(res, await expenseService.expenseFileOf(recordType, id, req.user));
 }
 
 export async function addExpense(req, res) {
   const { recordType, id } = req.valid.params;
   const result = await expenseService.addExpense(recordType, id, req.valid.body.line, req.file, req.user.name);
+  ApiResponse.created(res, result, 'Expense saved');
+}
+
+export async function addConsoleExpense(req, res) {
+  const result = await expenseService.addExpense(
+    'console',
+    req.valid.params.id,
+    req.valid.body.line,
+    req.file,
+    req.user.name,
+  );
   ApiResponse.created(res, result, 'Expense saved');
 }
 
@@ -32,12 +43,12 @@ export async function sendForApproval(req, res) {
 
 export async function close(req, res) {
   const { recordType, id } = req.valid.params;
-  await expenseService.setClosed(recordType, id, true);
-  ApiResponse.success(res, null, 'Expenses closed');
+  await expenseService.setClosed(recordType, id, true, req.user.name);
+  ApiResponse.success(res, null, recordType === 'console' ? 'Console released' : 'Expenses closed');
 }
 
 export async function reopen(req, res) {
   const { recordType, id } = req.valid.params;
-  await expenseService.setClosed(recordType, id, false);
+  await expenseService.setClosed(recordType, id, false, req.user.name);
   ApiResponse.success(res, null, 'Expenses opened again');
 }

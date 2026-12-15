@@ -1,4 +1,5 @@
 import {
+  Boxes,
   CalendarRange,
   CircleArrowLeft,
   CircleArrowRight,
@@ -87,6 +88,14 @@ const MODES = {
     hint: 'Released or handed over, by BE date',
     listTitle: 'Released / Handed over',
   },
+  // the old Console (break bulk) pages; shown only with the import-console page
+  console: {
+    value: 'console',
+    label: 'Console',
+    icon: Boxes,
+    hint: 'Break bulk consoles: register, expenses, documents and report',
+    listTitle: 'Console Break Bulk (T.P)',
+  },
 }
 
 const status = (row) =>
@@ -106,7 +115,7 @@ export const OPERATION_TYPES = {
     numberLabel: 'BE No',
     docLabel: 'BOE',
     fileName: 'import-operation',
-    modes: [MODES.today, MODES.date, MODES.gatepass, MODES.param, MODES.pending, MODES.released],
+    modes: [MODES.today, MODES.date, MODES.gatepass, MODES.param, MODES.pending, MODES.released, MODES.console],
     hasBoeType: true,
     // the old page's header buttons
     counters: [

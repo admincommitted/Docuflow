@@ -3,8 +3,11 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../../config/database.js';
 import { emailConfiguration } from '../../../db/schema/index.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../../core/http/index.js';
+import { PAGES } from '../../auth/permissions.js';
+import { billSummaryOf } from '../../approvals/approvals.actions.js';
 import { RECORD_TYPES } from '../operation/operation.constants.js';
 import { physicalPathOf, removeStoredFiles, saveUpload } from '../operation/operation.files.js';
+import * as consoleExpense from './expense.console.js';
 
 // Expense Filling (old /ExpenseFile/ExpenseForm) on the old stored procedures. The approval e-mails are not sent.
 
@@ -20,7 +23,7 @@ const text = (value) => {
 };
 const flag = (value) => value === true || value === 1 || value === '1';
 
-async function shipmentKeys(recordTypeKey, id) {
+export async function shipmentKeys(recordTypeKey, id) {
   const [row] = await db
     .select({ beNo: emailConfiguration.beOrSENo, beDate: emailConfiguration.beOrSEDate })
     .from(emailConfiguration)
@@ -34,12 +37,14 @@ async function shipmentKeys(recordTypeKey, id) {
   return row;
 }
 
-// which list a saved expense row is in (the old page's sections)
+// where a line is now. Order matters: a billed line is billed whatever else it says; a line waits for the director
+// only while it is sent (status 0), not approved (isValid 0), not paid and not billed (the approvals queue).
 function stageOf(row) {
   if (String(row.status) === '2') return 'rejected';
   if (String(row.status) === '1') return 'saved';
   if (flag(row.isBilled)) return 'billed';
   if (flag(row.isPayed)) return 'billPending';
+  if (row.isValid === false) return 'withDirector';
   return 'inAccount';
 }
 
@@ -66,19 +71,34 @@ const toExpense = (row) => ({
   operationPerson: text(row.operationPerson),
   needsDirector: row.isValid === false,
   isApproved: flag(row.isApprove),
+  // isValidDesc is set only when a director approved / rejected the line: the approval note or the reject reason
+  directorActed: row.isValidDesc != null,
+  directorRemark: text(row.isValidDesc),
+  updated: text(row.updated),
   stage: stageOf(row),
+  // what accounts may pay (approvals.sql LINE_TO_PAY)
+  payable: stageOf(row) === 'inAccount' && row.isValid === true,
 });
 
-export async function expenseFileOf(recordTypeKey, id) {
+/** user: the signed-in user (req.user); decides the approve buttons and whether the operation buttons show. */
+export async function expenseFileOf(recordTypeKey, id, user) {
+  if (recordTypeKey === 'console') return consoleExpense.consoleFileOf(id, user);
   const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
-  const [[shipment], expenses, charges] = await Promise.all([
+  const pages = user?.pages || [];
+  const [[shipment], expenses, charges, bill] = await Promise.all([
     execObjects(sql`EXEC get_Email_Dtls @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}`),
     execObjects(sql`EXEC getAllExpenses @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}`),
     execObjects(sql`EXEC getChargesFromQuotationInExpense @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}`),
+    billSummaryOf(beNo, beDate),
   ]);
   if (!shipment) throw new NotFoundError('Shipment details not found');
 
   return {
+    canEdit: pages.includes(recordTypeKey === 'import' ? PAGES.importOperation : PAGES.exportOperation),
+    canApproveExpense: pages.includes(PAGES.approvalExpense),
+    canApproveBill: pages.includes(PAGES.approvalBill),
+    canPay: pages.includes(PAGES.accountPay),
+    bill,
     shipment: {
       id,
       recordType: text(shipment.Record_Type),
@@ -131,6 +151,7 @@ export async function expenseFileOf(recordTypeKey, id) {
 
 /** Old saveToServer: receipt to ExpenseDocs, UpdateEmailContainerDetails, then SaveAllDoc. */
 export async function addExpense(recordTypeKey, id, line, file, userName) {
+  if (recordTypeKey === 'console') return consoleExpense.addConsoleExpense(id, line, () => fileOf(file), userName);
   const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
   const receipt = await fileOf(file);
   const [charge] = await execObjects(sql`
@@ -182,7 +203,7 @@ export async function addExpense(recordTypeKey, id, line, file, userName) {
     @accountPerson = ${audit.accountPerson}, @accountReceipt = ${audit.accountReceipt}, @updated = ${audit.updated},
     @sendToAccountDt = ${audit.sendToAccountDt}, @updatedBy = ${audit.updatedBy}`);
 
-  return { stage: row.status === '1' ? 'saved' : row.isPayed ? 'billPending' : 'inAccount' };
+  return { stage: stageOf(row) };
 }
 
 async function fileOf(file) {
@@ -194,6 +215,7 @@ async function fileOf(file) {
 }
 
 export async function deleteExpense(recordTypeKey, id, expenseId) {
+  if (recordTypeKey === 'console') return consoleExpense.deleteConsoleExpense(id, expenseId);
   const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
   const [row] = await execObjects(sql`
     SELECT status, filePath FROM ExpenseDetails WHERE Id = ${expenseId} AND BE_or_SE_No = ${beNo} AND BE_or_SE_Date = ${beDate}`);
@@ -204,6 +226,7 @@ export async function deleteExpense(recordTypeKey, id, expenseId) {
 }
 
 export async function sendForApproval(recordTypeKey, id, docketNo, userName) {
+  if (recordTypeKey === 'console') throw new BadRequestError('Console expenses are not sent for approval.');
   const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
   if (!docketNo) throw new BadRequestError('Fill the docket no first');
   const now = istNow();
@@ -212,7 +235,8 @@ export async function sendForApproval(recordTypeKey, id, docketNo, userName) {
     @updated = ${now}, @sendToAccountDt = ${now}, @updatedBy = ${userName}, @status = ${'0'}`);
 }
 
-export async function setClosed(recordTypeKey, id, closed) {
+export async function setClosed(recordTypeKey, id, closed, userName) {
+  if (recordTypeKey === 'console') return consoleExpense.setConsoleClosed(id, closed, userName);
   const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
   if (closed) await execObjects(sql`EXEC CloseShipment @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}`);
   else await execObjects(sql`EXEC fileOpenForExpense @BE_Or_SE_No = ${beNo}, @BE_Or_SE_Date = ${beDate}`);
@@ -220,13 +244,14 @@ export async function setClosed(recordTypeKey, id, closed) {
 
 /** which: 'receipt' (the operation's receipt) or 'account' (the file accounts attached) */
 export async function expenseReceiptOf(recordTypeKey, id, expenseId, which) {
+  if (recordTypeKey === 'console') return consoleExpense.consoleReceiptOf(id, expenseId, which);
   const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
   const [row] = await execObjects(sql`
     SELECT filePath, accountReceipt FROM ExpenseDetails
     WHERE Id = ${expenseId} AND BE_or_SE_No = ${beNo} AND BE_or_SE_Date = ${beDate}`);
   const fullPath = physicalPathOf(which === 'account' ? row?.accountReceipt : row?.filePath);
   if (!fullPath || !fs.existsSync(fullPath)) {
-    throw new NotFoundError('The receipt is not on this server (documents are kept on the office server).');
+    throw new NotFoundError('Receipt file not found.');
   }
   return fullPath;
 }

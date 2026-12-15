@@ -1,19 +1,65 @@
 import {
+  BadgeCheck,
   Banknote,
+  Building2,
   CircleArrowLeft,
   CircleArrowRight,
+  ClipboardList,
+  FileBadge,
+  Handshake,
+  LayoutDashboard,
   LayoutGrid,
   ListChecks,
+  Mail,
+  Network,
   Plus,
-  LayoutDashboard,
+  ReceiptText,
+  ScrollText,
   UserRound,
+  UsersRound,
+  Warehouse,
 } from 'lucide-react'
 
 /** Page keys: the same names the server puts in the session (backend modules/auth/permissions.js). */
 export const PAGES = {
   dashboard: 'dashboard',
+  dashboardAnalytics: 'dashboard-analytics',
   masters: 'masters',
+  masterBranch: 'master-branch',
+  masterBranchReport: 'master-branch-report',
+  masterDepartment: 'master-department',
+  masterDepartmentReport: 'master-department-report',
+  masterAgent: 'master-agent',
+  masterAgentReport: 'master-agent-report',
+  masterUser: 'master-user',
+  masterUserReport: 'master-user-report',
+  masterUserPermission: 'master-user-permission',
+  masterEmail: 'master-email',
+  masterEmailReport: 'master-email-report',
+  masterCargoType: 'master-cargo-type',
+  masterCharges: 'master-charges',
+  masterStatus: 'master-status',
+  masterQuotation: 'master-quotation',
+  masterQuotationReport: 'master-quotation-report',
+  masterCompanyDocs: 'master-company-docs',
+  masterCompanyDocsReport: 'master-company-docs-report',
+  dsr: 'dsr',
+  dsrChecklist: 'dsr-checklist',
+  dsrReview: 'dsr-review',
+  dsrClose: 'dsr-close',
+  dsrReport: 'dsr-report',
+  approvals: 'approvals',
+  approvalExpense: 'approval-expense',
+  approvalBill: 'approval-bill',
+  accountPay: 'account-pay',
+  warehouse: 'warehouse',
+  warehouseBe: 'warehouse-be',
+  warehouseManual: 'warehouse-manual',
+  warehouseItems: 'warehouse-items',
+  warehouseReport: 'warehouse-report',
   importOperation: 'import-operation',
+  importConsole: 'import-console',
+  manifest: 'manifest',
   exportOperation: 'export-operation',
   profile: 'profile',
 }
@@ -35,22 +81,90 @@ export const PAGE_LIST = [
     key: PAGES.masters,
     path: '/masters',
     label: 'Masters',
-    description: 'Cargo types, charges and status steps',
+    description: 'Branches, departments, agents, users and other masters',
     icon: Plus, // as in the old app (fa-plus)
     section: 'Masters',
-    // the old Masters sub-menu, same names and order (Branch, Department, Agents, Users, E-mail notification: not built yet)
+    // the old Masters sub-menu, same names and order; pages: the keys that open it (master and its report)
     children: [
-      { path: '/masters/cargo-type', label: 'Cargo type', icon: LayoutGrid },
-      { path: '/masters/charges', label: 'Charges Master', icon: Banknote },
-      { path: '/masters/status', label: 'Status Master', icon: ListChecks },
+      {
+        path: '/masters/branch',
+        label: 'Branch',
+        icon: Building2,
+        pages: [PAGES.masterBranch, PAGES.masterBranchReport],
+      },
+      {
+        path: '/masters/department',
+        label: 'Department',
+        icon: Network,
+        pages: [PAGES.masterDepartment, PAGES.masterDepartmentReport],
+      },
+      {
+        path: '/masters/agents',
+        label: 'Agents',
+        icon: Handshake,
+        pages: [PAGES.masterAgent, PAGES.masterAgentReport],
+      },
+      {
+        path: '/masters/users',
+        label: 'Users',
+        icon: UsersRound,
+        pages: [PAGES.masterUser, PAGES.masterUserReport, PAGES.masterUserPermission],
+      },
+      {
+        path: '/masters/email-notification',
+        label: 'E-mail notification',
+        icon: Mail,
+        pages: [PAGES.masterEmail, PAGES.masterEmailReport],
+      },
+      { path: '/masters/cargo-type', label: 'Cargo type', icon: LayoutGrid, pages: [PAGES.masterCargoType] },
+      { path: '/masters/charges', label: 'Charges Master', icon: Banknote, pages: [PAGES.masterCharges] },
+      { path: '/masters/status', label: 'Status Master', icon: ListChecks, pages: [PAGES.masterStatus] },
+      {
+        path: '/masters/quotations',
+        label: 'Quotations',
+        icon: ReceiptText,
+        pages: [PAGES.masterQuotation, PAGES.masterQuotationReport],
+      },
+      {
+        path: '/masters/company-docs',
+        label: 'Company Documents',
+        icon: FileBadge,
+        pages: [PAGES.masterCompanyDocs, PAGES.masterCompanyDocsReport],
+      },
     ],
   },
   {
+    key: PAGES.warehouse,
+    path: '/warehouse',
+    label: 'Warehouse',
+    description: 'Warehouse in / out against BE / SB, manual entries, item stock and report',
+    icon: Warehouse,
+    section: 'Customs Operations',
+  },
+  {
+    key: PAGES.dsr,
+    path: '/dsr',
+    label: 'DSR',
+    description: 'Daily status report: checklist, review, closed DSR and agent reports',
+    icon: ClipboardList,
+    section: 'Customs Operations',
+  },
+  {
     key: PAGES.importOperation,
+    // the Console (break bulk) tab alone also opens the page
+    alsoKeys: [PAGES.importConsole],
     path: '/import-operation',
     label: 'Import Operation',
     description: 'Bills of entry, gatepasses and documents',
     icon: CircleArrowLeft, // as in the old app (fa-arrow-circle-left)
+    section: 'Customs Operations',
+  },
+  {
+    key: PAGES.manifest,
+    path: '/manifest',
+    label: 'Manifest',
+    description: 'UPS console manifests: upload, holds, TP letter, MAWB, TR-6 and bill',
+    icon: ScrollText,
     section: 'Customs Operations',
   },
   {
@@ -62,6 +176,14 @@ export const PAGE_LIST = [
     section: 'Customs Operations',
   },
   {
+    key: PAGES.approvals,
+    path: '/approvals',
+    label: 'Work Queue',
+    description: 'Approvals and payments: expense lines and bills for the director, lines for accounts to pay',
+    icon: BadgeCheck,
+    section: 'Accounts',
+  },
+  {
     key: PAGES.profile,
     path: '/profile',
     label: 'Profile & Settings',
@@ -71,8 +193,12 @@ export const PAGE_LIST = [
   },
 ]
 
+/** A menu page opens with its own key or one of its alsoKeys. */
+export const canOpenPage = (page, allowedPages) =>
+  [page.key, ...(page.alsoKeys || [])].some((key) => allowedPages.includes(key))
+
 export const pageByPath = (pathname) => PAGE_LIST.find((page) => pathname.startsWith(page.path))
 
 /** Where a user lands after login: the first page they may open. */
 export const homePathFor = (allowedPages) =>
-  (PAGE_LIST.find((page) => allowedPages.includes(page.key)) || PAGE_LIST.at(-1)).path
+  (PAGE_LIST.find((page) => canOpenPage(page, allowedPages)) || PAGE_LIST.at(-1)).path

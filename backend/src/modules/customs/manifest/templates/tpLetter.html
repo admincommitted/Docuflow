@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TP Letter</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: auto;
+      }
+
+      table,
+      th,
+      td {
+        border: 2px solid black;
+      }
+
+      th,
+      td {
+        padding: 5px;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <h3>Date : {{printDate}}</h3>
+    <br />
+    <h3>To,</h3>
+    <h3>The Deputy Commissioner Of Customs/IFO (Import)</h3>
+    <h3>I.G.I A Cargo Complex Terminal,</h3>
+    <h3>New Delhi - 110037</h3>
+    <br />
+    <h3>
+      <span><i>Subject :- </i></span>Permission For Transshipment To {{portName}}
+      Against AWB No. {{masterNo}}
+    </h3>
+    <br />
+    <h4>
+      <span><i>Dear Sir,</i></span>
+    </h4>
+    <h4>
+      This is with reference to consignment against above mentioned Airway Bill,
+      We are Submitting the shipment final/destination {{destCode1}} regular transshipment
+      permission, Which was landed at -
+    </h4>
+    <br />
+    <table>
+      <thead>
+        <tr>
+          <td>Sn.</td>
+          <td>HAWB No.</td>
+          <td>IGM No.</td>
+          <td>Flight No.</td>
+          <td>Date</td>
+          <td>No Of Pkg</td>
+          <td>Gross Weight</td>
+          <td>Invoice Value</td>
+          <td>Sector Awb No.</td>
+        </tr>
+      </thead>
+      <tbody>
+          {{tblBody}}
+      </tbody>
+      <tfoot>
+          {{tblFooter}}
+      </tfoot>
+    </table>
+    <br><br>
+        <h4>
+            I.G.I Airport new Delhi
+            <br><br>
+            The Details of consignment is as follows
+            <br><br>
+            Kindly allow us for transshipment to {{destCode2}} By Air and necessary Marking labelling for same HAWB
+            <br><br>
+            Load will be plan in INDIGO Airline.
+            <br><br>
+            may please granted.
+            <br><br>
+            Thanking you
+            <br><br>
+            Yours Faithfully
+            <br><br>
+            Committed Cargo Care Ltd.
+        </h4>
+  </body>
+</html>
