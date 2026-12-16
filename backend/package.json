@@ -9,6 +9,7 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "db:check": "node scripts/checkDatabase.js",
+    "db:setup": "node scripts/dbSetup.js",
     "db:pull": "drizzle-kit pull",
     "format": "prettier --write \"src/**/*.js\" \"scripts/**/*.js\"",
     "dev:test-users": "node scripts/createDevTestUsers.js",

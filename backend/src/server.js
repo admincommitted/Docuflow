@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { env } from './config/env.js';
 import { checkDatabase, closeDatabase, databaseLabel } from './config/database.js';
+import { runDbSetup } from './config/dbSetup.js';
 import { createApp } from './app.js';
 import { warmDashboardCache } from './modules/dashboard/dashboard.service.js';
 
@@ -18,6 +19,9 @@ async function connectDatabase() {
 }
 
 async function startServer() {
+  // first bring the database up to date (new df_ tables, indexes), then open the API
+  await runDbSetup();
+
   const server = http.createServer(createApp());
   server.on('error', (error) => {
     if (error.code === 'EADDRINUSE')

@@ -36,8 +36,10 @@ call pm2 save || goto :fail
 
 call "%~dp0autostart.bat" || goto :fail
 
+set "WEBPORT=5180"
+for /f "tokens=1,* delims==" %%a in ('findstr /b /c:"VITE_DEV_PORT=" "frontend\.env" 2^>nul') do set "WEBPORT=%%b"
 echo.
-echo Done. Docuflow: http://localhost:5180   (check with: pm2 list)
+echo Done. Docuflow: http://localhost:%WEBPORT%   (check with: pm2 list)
 pause
 exit /b 0
 

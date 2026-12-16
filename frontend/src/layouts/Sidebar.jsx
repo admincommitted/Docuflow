@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useMatch } from 'react-router-dom'
 import { ChevronRight, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import BrandMark from '@/components/common/BrandMark'
-import { Hint, IconButton } from '@/components/ui'
+import { Hint, IconButton, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { PAGE_LIST, canOpenPage } from '@/routes/pages'
 import { useAppearanceStore, useAuthStore } from '@/store'
@@ -36,8 +36,66 @@ function MenuLink({ path, label, icon: Icon, collapsed, onNavigate, small }) {
   )
 }
 
+const FLYOUT_CLOSE_DELAY_MS = 150 // time to move the mouse from the icon into the flyout
+
+// folded sidebar: hovering (or clicking) the group icon shows its sub pages in a flyout to the right
+function GroupFlyout({ label, icon: Icon, children, inside, onNavigate }) {
+  const [open, setOpen] = useState(false)
+  const closeTimer = useRef(null)
+  const show = () => {
+    clearTimeout(closeTimer.current)
+    setOpen(true)
+  }
+  const hideSoon = () => {
+    clearTimeout(closeTimer.current)
+    closeTimer.current = setTimeout(() => setOpen(false), FLYOUT_CLOSE_DELAY_MS)
+  }
+  useEffect(() => () => clearTimeout(closeTimer.current), [])
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          onMouseEnter={show}
+          onMouseLeave={hideSoon}
+          className={cn(linkClass(inside, true), 'tw:cursor-pointer tw:border-0', !inside && 'tw:bg-transparent')}
+        >
+          <Icon className="tw:size-4 tw:shrink-0" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="right"
+        align="start"
+        sideOffset={6}
+        onMouseEnter={show}
+        onMouseLeave={hideSoon}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        className="tw:flex tw:w-52 tw:flex-col tw:gap-0.5 tw:p-1.5"
+      >
+        <div className="tw:px-2.5 tw:pb-1 tw:text-[11px] tw:font-semibold tw:tracking-wide tw:text-muted-foreground tw:uppercase">
+          {label}
+        </div>
+        {children.map((child) => (
+          <MenuLink
+            key={child.path}
+            {...child}
+            collapsed={false}
+            onNavigate={() => {
+              setOpen(false)
+              onNavigate()
+            }}
+            small
+          />
+        ))}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 // a menu item with sub pages (Masters): opens / closes like the old sidebar; it is open while one of its pages is on
-// screen. With the sidebar folded to icons it is a link to its first sub page.
+// screen. With the sidebar folded to icons its sub pages show in a flyout on hover.
 function MenuGroup({ label, icon: Icon, children, collapsed, onNavigate }) {
   const { pathname } = useLocation()
   const inside = children.some((child) => pathname.startsWith(child.path))
@@ -48,11 +106,9 @@ function MenuGroup({ label, icon: Icon, children, collapsed, onNavigate }) {
     return (
       <>
         <div className="tw:hidden tw:lg:block">
-          <Hint text={label} side="right">
-            <Link to={children[0].path} onClick={onNavigate} className={linkClass(inside, true)} aria-label={label}>
-              <Icon className="tw:size-4 tw:shrink-0" />
-            </Link>
-          </Hint>
+          <GroupFlyout label={label} icon={Icon} inside={inside} onNavigate={onNavigate}>
+            {children}
+          </GroupFlyout>
         </div>
         <div className="tw:lg:hidden">
           <MenuGroup label={label} icon={Icon} collapsed={false} onNavigate={onNavigate}>

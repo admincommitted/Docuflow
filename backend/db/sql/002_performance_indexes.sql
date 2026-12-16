@@ -25,6 +25,13 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_df_UlipLdbTrackLog_be'
         ON dbo.UlipLdbTrackLog (be_or_se_no, be_or_se_date, id DESC)
         INCLUDE (currentlocation);
 
+-- Work Queue (Accounts / Bills / Billing tabs): lines by status, isValid, isPayed, isBilled
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_df_ExpenseDetails_status' AND object_id = OBJECT_ID('dbo.ExpenseDetails'))
+    CREATE NONCLUSTERED INDEX IX_df_ExpenseDetails_status
+        ON dbo.ExpenseDetails (status, isValid, isPayed, isBilled)
+        INCLUDE (BE_or_SE_No, BE_or_SE_Date, isBillFinal, isApprove, Amount, Charges, accountPerson, transID,
+                 operationPerson, isValidDesc, Docket_No, sendToAccountDt, sendToBillDt);
+
 -- earlier tries of this script that the procedures do not use (their CONVERT(date, ...) filters cannot seek)
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_df_EmailConfig_RecordType_Dates' AND object_id = OBJECT_ID('dbo.Email_Configuration'))
     DROP INDEX IX_df_EmailConfig_RecordType_Dates ON dbo.Email_Configuration;
