@@ -31,17 +31,30 @@ router.get('/statuses', anyDsrTab, validate({ query: recordTypeQuery }), async (
   ApiResponse.success(res, rows);
 });
 
-/** Everyone who made a DSR (the "Created by" filter). */
-router.get('/users', anyDsrTab, async (req, res) => {
+// the names are read from all ~600k DSRs (1.5 s) and change only when someone new makes a DSR: kept 10 minutes
+const CREATORS_FRESH_MS = 10 * 60 * 1000;
+let creators = null; // { names, loadedAt }
+let creatorsLoading = null;
+
+async function loadCreators() {
   const rows = await db
     .selectDistinct({ name: dsrForm.createdBy })
     .from(dsrForm)
     .where(and(isNotNull(dsrForm.createdBy), ne(dsrForm.createdBy, '')))
     .orderBy(asc(dsrForm.createdBy));
-  ApiResponse.success(
-    res,
-    rows.map((row) => row.name),
-  );
+  creators = { names: rows.map((row) => row.name), loadedAt: Date.now() };
+  return creators;
+}
+
+/** Everyone who made a DSR (the "Created by" filter). */
+router.get('/users', anyDsrTab, async (req, res) => {
+  if (!creators || Date.now() - creators.loadedAt > CREATORS_FRESH_MS) {
+    creatorsLoading ??= loadCreators().finally(() => {
+      creatorsLoading = null;
+    });
+    await creatorsLoading;
+  }
+  ApiResponse.success(res, creators.names);
 });
 
 router.use('/checklist', checklistRoutes);

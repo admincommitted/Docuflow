@@ -118,9 +118,16 @@ function shapeRow({ historyTail, ...row }) {
   };
 }
 
+// a text search cannot use an index (LIKE '%x%'), so it is counted only up to this many ("1000+")
+const SEARCH_COUNT_LIMIT = 1000;
+
 export async function listDsr(open, filters, userId) {
   const { page, pageSize } = filters;
   const where = whereOf(open, filters, userId);
+  const countSql = filters.search
+    ? sql`SELECT COUNT(*) AS total FROM (SELECT TOP (${sql.raw(String(SEARCH_COUNT_LIMIT + 1))}) 1 AS hit
+        FROM dsrForm df WHERE ${where}) found`
+    : sql`SELECT COUNT(*) AS total FROM dsrForm df WHERE ${where}`;
   const [rows, [{ total }]] = await Promise.all([
     execObjects(sql`
       SELECT ${ROW_COLUMNS}
@@ -128,9 +135,10 @@ export async function listDsr(open, filters, userId) {
       WHERE ${where}
       ORDER BY df.id DESC
       OFFSET ${(page - 1) * pageSize} ROWS FETCH NEXT ${pageSize} ROWS ONLY`),
-    execObjects(sql`SELECT COUNT(*) AS total FROM dsrForm df WHERE ${where}`),
+    execObjects(countSql),
   ]);
-  return { rows: rows.map(shapeRow), total, page, pageSize };
+  const totalCapped = Boolean(filters.search) && total > SEARCH_COUNT_LIMIT;
+  return { rows: rows.map(shapeRow), total, totalCapped, page, pageSize };
 }
 
 const EXCEL_COLUMNS = {

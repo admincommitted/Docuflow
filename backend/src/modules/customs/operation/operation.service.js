@@ -10,6 +10,8 @@ import { toShipmentRow } from './operation.mapper.js';
 import { physicalPathOf } from './operation.files.js';
 
 const MAX_ROWS = 5000;
+const LONG_RANGE_DAYS = 31;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const execObjects = (query) => db.execute(query, 'objects');
 
@@ -126,12 +128,16 @@ const todayQuery = (recordTypeKey, recordType) =>
     omit: recordTypeKey === 'import' ? ['Invoice_No'] : ['BE_Or_SE_Type', 'currentlocation'],
   });
 
-/** Shipping_BY_Date: the first MAX_ROWS + 1 rows, or (count) how many rows it gives in all. */
-const dateRangeQuery = (recordType, query, days, count = false) =>
+/**
+ * Shipping_BY_Date. A range over a month asks for the first MAX_ROWS + 1 rows (+ a count when capped): the newest rows
+ * are read first and a 93-day Export list (~15k rows) reads 33k pages, not 165k. A shorter range has fewer rows than
+ * that, and there the row limit makes SQL Server read the whole table backwards, so it gets no limit.
+ */
+const dateRangeQuery = (recordType, query, days, { top, count = false } = {}) =>
   shipmentListQuery({
     dateMatch: sql`e.BE_Or_SE_Date IN (${days})`,
     recordType,
-    top: MAX_ROWS + 1,
+    top,
     count,
     filters: [
       query.shipmentType !== 'both' && portFilter(query.shipmentType, 100, true),
@@ -194,9 +200,12 @@ export async function listShipments(recordTypeKey, query) {
       @shipment_type = ${query.shipmentType}, @boeSbType = ${query.boeType}, @searchPara = ${query.search}`);
   } else {
     const days = dmyDayList(query.from, query.to);
-    rows = days ? await execObjects(dateRangeQuery(recordType, query, days)) : [];
-    // only a capped list needs its full count (a second, narrow query: no tracking lookups, no wide columns)
-    if (rows.length > MAX_ROWS) [{ total }] = await execObjects(dateRangeQuery(recordType, query, days, true));
+    const top = Date.parse(query.to) - Date.parse(query.from) > LONG_RANGE_DAYS * DAY_MS ? MAX_ROWS + 1 : undefined;
+    rows = days ? await execObjects(dateRangeQuery(recordType, query, days, { top })) : [];
+    // a capped list gets its full count from a second, narrow query (no tracking lookups, no wide columns)
+    if (top && rows.length > MAX_ROWS) {
+      [{ total }] = await execObjects(dateRangeQuery(recordType, query, days, { count: true }));
+    }
   }
 
   total ??= rows.length;

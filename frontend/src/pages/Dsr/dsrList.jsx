@@ -170,19 +170,39 @@ export function useDsrList(kind, defaults) {
   }
 }
 
+// the creator names, kept for the session: a save on the page empties the axios cache, the names do not change with it
+let dsrUsersRequest = null
+
+const fetchDsrUsers = () => {
+  dsrUsersRequest ??= (async () => {
+    try {
+      const { data } = await axiosInstance.get('/dsr/users')
+      return data.data
+    } catch (error) {
+      dsrUsersRequest = null
+      throw error
+    }
+  })()
+  return dsrUsersRequest
+}
+
 /** Everyone who made a DSR (+ the signed-in user), for the "Created / updated by" filter. */
 function useDsrUsers(me) {
   const [names, setNames] = useState([])
   useEffect(() => {
+    let live = true
     const load = async () => {
       try {
-        const { data } = await axiosInstance.get('/dsr/users')
-        setNames(data.data)
+        const loaded = await fetchDsrUsers()
+        if (live) setNames(loaded)
       } catch (error) {
-        notify.error('User list not loaded', { description: errorMessage(error) })
+        if (live) notify.error('User list not loaded', { description: errorMessage(error) })
       }
     }
     load()
+    return () => {
+      live = false
+    }
   }, [])
   return useMemo(() => {
     const all = me && !names.includes(me) ? [me, ...names] : names
@@ -293,6 +313,13 @@ const SKELETON_ROWS = 10
 export function ListTable({ list, columns, noun, quickFilterKeys, emptyText, actions, selection }) {
   const [quickFilter, setQuickFilter] = useState('')
   const { result, loading, page, pageSize, setPage, setPageSize, reload, exportExcel, exporting } = list
+  // a text search is counted up to 1000 ("1000+"): while the pages are full the pager offers one page more
+  const capped = Boolean(result.totalCapped)
+  const pagerTotal = !capped
+    ? result.total
+    : result.rows.length === pageSize
+      ? Math.max(result.total, page * pageSize + 1)
+      : (page - 1) * pageSize + result.rows.length
 
   const shownRows = useMemo(() => {
     const needle = quickFilter.trim().toLowerCase()
@@ -319,7 +346,7 @@ export function ListTable({ list, columns, noun, quickFilterKeys, emptyText, act
         </div>
         <Badge variant="info">
           {quickFilter.trim() ? `${shownRows.length} of ` : ''}
-          {result.total.toLocaleString('en-IN')} {noun}
+          {capped ? '1000+' : result.total.toLocaleString('en-IN')} {noun}
         </Badge>
         {actions}
         <div className="tw:ml-auto tw:flex tw:items-center tw:gap-1">
@@ -367,12 +394,12 @@ export function ListTable({ list, columns, noun, quickFilterKeys, emptyText, act
           />
         )}
       </div>
-      {result.total > PAGE_SIZES[0] && (
+      {pagerTotal > PAGE_SIZES[0] && (
         <div className="tw:border-t tw:border-border tw:px-2 tw:py-1.5">
           <Pagination
             page={page}
             pageSize={pageSize}
-            total={result.total}
+            total={pagerTotal}
             pageSizes={PAGE_SIZES}
             onPageChange={setPage}
             onPageSizeChange={setPageSize}

@@ -93,9 +93,13 @@ src/
 
 ## Speed
 - Old SPs filter with `CONVERT(date, varchar_col, 105)` (cannot seek). Do not rewrite SPs; add indexes on join keys instead.
-- Tried: a hand-written list query with `BE_Or_SE_Date IN (...)` - same rows, but no faster overall (dropped).
-- Dashboard counts: in-memory cache in `dashboard.service.js` (60 s, stale-while-revalidate, warmed at start; `?refresh=1` forces).
+- Operation date / today / released lists: hand-written SELECTs (`operation.service.js`) with the same rows as the SPs,
+  `BE_Or_SE_Date IN ('dd-mm-yyyy', ...)` as varchar literals (`core/sql/dmyDays.js`), no ExpenseDetails join / GROUP BY,
+  no `currStatus`. Up to ~30 days 3-9x fewer reads; 93 days still a full scan (a first try with nvarchar parameters and
+  the GROUP BY kept was no faster). Every stored BE / SB / gatepass date is exactly `dd-mm-yyyy` - the text match relies on it.
+- Dashboard counts: in-memory cache in `dashboard.service.js` (3 min, stale-while-revalidate, warmed at start; `?refresh=1` forces).
 - `compression` (gzip) on all API responses.
+- Work Queue: tab counts (30 s) and Accounts / Bills "All" (45 s) cached in `approvals.cache.js`; any API write empties it. `/dsr/users` kept 10 min. DSR text search counts to 1000 ("1000+").
 - Uploads: `DOCS_ROOT` (dev: `backend/storage`, git-ignored) + the old folder names (ShippingDocs, ExpenseDocs);
   the table keeps the old link form `../D Drive/<folder>/<file>` (`operation.files.js`).
 - `/auth/me` returns a fresh token, so pages added after login work without signing in again.

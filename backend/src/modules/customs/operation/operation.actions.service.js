@@ -36,7 +36,7 @@ export async function conversationOf(recordTypeKey, id) {
   const [mail] = await execObjects(sql`
     SELECT TOP 1 mailSubject AS subject, mailBody AS body, mailFrom AS [from], created
     FROM shippmentConversation
-    WHERE BE_Or_SE_No = ${beNo} AND BE_Or_SE_Date = ${beDate}
+    WHERE BE_Or_SE_No = CAST(${beNo} AS varchar(100)) AND BE_Or_SE_Date = CAST(${beDate} AS varchar(100))
     ORDER BY id DESC`);
   if (!mail) throw new NotFoundError('No e-mail saved for this shipment');
   return mail;
@@ -58,7 +58,7 @@ export async function updateDetails(recordTypeKey, id, details) {
 async function dsrIdOf(beNo, beDate) {
   const [row] = await execObjects(sql`
     SELECT TOP 1 id FROM dsrForm
-    WHERE boeNo = ${beNo} AND TRY_CAST(boeFilled AS date) = TRY_CONVERT(date, ${beDate}, 105)
+    WHERE boeNo = CAST(${beNo} AS varchar(100)) AND TRY_CAST(boeFilled AS date) = TRY_CONVERT(date, ${beDate}, 105)
     ORDER BY id DESC`);
   if (!row) throw new NotFoundError('There is no DSR (daily status) entry for this shipment yet');
   return row.id;

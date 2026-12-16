@@ -1,7 +1,7 @@
 /** Import = Bill of Entry (old BEOmaster), Export = Shipping Bill / LEO (old LEOmaster). */
 export const RECORD_TYPES = Object.freeze({
-  import: { recordType: 'Import', listProcedure: 'AllBEO', paramProcedure: 'BEObyPara' },
-  export: { recordType: 'Export', listProcedure: 'AllLEO', paramProcedure: 'LEObyPara' },
+  import: { recordType: 'Import', paramProcedure: 'BEObyPara' },
+  export: { recordType: 'Export', paramProcedure: 'LEObyPara' },
 });
 
 export const SHIPMENT_TYPES = ['both', 'Air', 'Sea'];

@@ -92,7 +92,12 @@ function BillingFilters({ list, options }) {
       className="tw:flex tw:flex-wrap tw:items-end tw:gap-x-2 tw:gap-y-1.5 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-2 tw:py-1.5"
     >
       <FormField label="Sent to billing from" className="tw:w-32">
-        <DateInput value={filters.from} onValueChange={set('from')} maxDate={filters.to || undefined} />
+        <DateInput
+          value={filters.from}
+          onValueChange={set('from')}
+          minDate={daysAgo(365)}
+          maxDate={filters.to || undefined}
+        />
       </FormField>
       <FormField label="To" className="tw:w-28">
         <DateInput value={filters.to} onValueChange={set('to')} minDate={filters.from || undefined} />

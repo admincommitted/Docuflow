@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../../../config/database.js';
 import { BadRequestError } from '../../../core/http/index.js';
+import { dmyDayList } from '../../../core/sql/dmyDays.js';
 import { clearBillingCache } from '../../approvals/approvals.billing.js';
 import { RECORD_TYPES } from './operation.constants.js';
 
@@ -11,11 +12,23 @@ import { RECORD_TYPES } from './operation.constants.js';
 
 const execObjects = (query) => db.execute(query, 'objects');
 
+// up to a month the BE / SB date is matched as text against the range's days (no convert of every row: 144k -> 16-40k
+// reads); a longer range reads the whole table either way, and there the long IN list is the slower of the two
+const TEXT_DATES_MAX_DAYS = 31;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const dateWhere = (from, to) => {
+  if (Date.parse(to) - Date.parse(from) > TEXT_DATES_MAX_DAYS * DAY_MS) {
+    return sql`TRY_CONVERT(date, BE_Or_SE_Date, 105) >= ${from} AND TRY_CONVERT(date, BE_Or_SE_Date, 105) <= ${to}`;
+  }
+  const days = dmyDayList(from, to);
+  return days ? sql`BE_Or_SE_Date IN (${days})` : sql`1 = 0`;
+};
+
 const jobsWhere = (recordType, { from, to, action }) => sql`
   Record_Type = CAST(${RECORD_TYPES[recordType].recordType} AS varchar(10))
   AND ${action === 'close' ? sql`isClose IS NULL` : sql`isClose = 1`}
-  AND TRY_CONVERT(date, BE_Or_SE_Date, 105) >= ${from}
-  AND TRY_CONVERT(date, BE_Or_SE_Date, 105) <= ${to}`;
+  AND ${dateWhere(from, to)}`;
 
 /** How many jobs (BE / SB no + date) and expense lines the action would change. */
 export async function previewExpenseClose(recordType, filters) {

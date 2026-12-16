@@ -11,6 +11,7 @@ import approvalRoutes from './modules/approvals/approvals.routes.js';
 import operationRoutes from './modules/customs/operation/operation.routes.js';
 import profileRoutes from './modules/user/profile/profile.routes.js';
 import settingsRoutes from './modules/user/settings/settings.routes.js';
+import { clearApprovalsCacheOnWrite } from './modules/approvals/approvals.cache.js';
 
 // Protected module routers, mounted under /api after authenticate. Add each new module here.
 const PROTECTED_ROUTES = [
@@ -30,6 +31,7 @@ const PROTECTED_ROUTES = [
 
 export function createProtectedApiRouter() {
   const router = Router();
+  router.use(clearApprovalsCacheOnWrite);
   for (const [path, moduleRouter] of PROTECTED_ROUTES) router.use(path, moduleRouter);
   return router;
 }

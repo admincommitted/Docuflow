@@ -14,6 +14,13 @@ import * as actions from './approvals.actions.js';
 import * as consoleBills from './approvals.console.js';
 import { exportWorkQueue } from './approvals.export.js';
 import * as lists from './approvals.service.js';
+import { cachedRead } from './approvals.cache.js';
+
+// tab counts 30 s; the "All" lists of Accounts / Bills (every job, 1-2 s to build) 45 s
+const COUNTS_TTL_MS = 30 * 1000;
+const ALL_LIST_TTL_MS = 45 * 1000;
+const cachedAll = (kind, query, read) =>
+  query.status === 'all' ? cachedRead(`${kind}:${JSON.stringify(query)}`, ALL_LIST_TTL_MS, read) : read();
 
 /**
  * /api/approvals: the Work Queue page lists (one row per job) and the director's / accounts' actions, which the Expense
@@ -54,6 +61,11 @@ const accountsQuery = listQuery(['toPay', 'paid', 'all'], 'toPay').and(
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const istToday = () => new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+const oneYearAgo = () => {
+  const day = new Date(`${istToday()}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - 366);
+  return day.toISOString().slice(0, 10);
+};
 /** The tab's list as Excel: every row of the filters; file work-queue-<tab>-<yyyy-mm-dd>.xlsx */
 const sendExcel =
   (kind, fileKind = kind) =>
@@ -96,20 +108,22 @@ router.get(
   requirePage(PAGES.approvalExpense, PAGES.approvalBill, PAGES.accountPay, PAGES.billing),
   async (req, res) => {
     const pages = req.user.pages;
+    const kinds = {
+      expenses: pages.includes(PAGES.approvalExpense),
+      bills: pages.includes(PAGES.approvalBill),
+      accounts: pages.includes(PAGES.accountPay),
+      billing: pages.includes(PAGES.billing),
+    };
     ApiResponse.success(
       res,
-      await lists.pendingCounts({
-        expenses: pages.includes(PAGES.approvalExpense),
-        bills: pages.includes(PAGES.approvalBill),
-        accounts: pages.includes(PAGES.accountPay),
-        billing: pages.includes(PAGES.billing),
-      }),
+      await cachedRead(`counts:${JSON.stringify(kinds)}`, COUNTS_TTL_MS, () => lists.pendingCounts(kinds)),
     );
   },
 );
 
 router.get('/accounts', accountsUser, validate({ query: accountsQuery }), async (req, res) => {
-  ApiResponse.success(res, await accounts.listAccountJobs(req.valid.query));
+  const { query } = req.valid;
+  ApiResponse.success(res, await cachedAll('accounts', query, () => accounts.listAccountJobs(query)));
 });
 router.get('/accounts/export', accountsUser, validate({ query: accountsQuery }), sendExcel('accounts'));
 router.get('/accounts/charges', accountsUser, async (req, res) => {
@@ -141,7 +155,8 @@ router.get(
   billApprover,
   validate({ query: listQuery(['pending', 'approved', 'revised', 'all']) }),
   async (req, res) => {
-    ApiResponse.success(res, await lists.listBillJobs(req.valid.query));
+    const { query } = req.valid;
+    ApiResponse.success(res, await cachedAll('bills', query, () => lists.listBillJobs(query)));
   },
 );
 
@@ -251,6 +266,11 @@ const billingFilters = z
   })
   .refine((query) => !query.from || !query.to || query.from <= query.to, {
     message: 'From date is after the to date',
+    path: ['from'],
+  })
+  // every job since From is read and summed (2 years: 29k jobs, 11 s), so From goes back one year at most
+  .refine((query) => query.from >= oneYearAgo(), {
+    message: 'Pick a From date within the last year.',
     path: ['from'],
   });
 const billingListQuery = billingFilters.and(
