@@ -163,14 +163,6 @@ export const PAGE_LIST = [
     section: 'Customs Operations',
   },
   {
-    key: PAGES.manifest,
-    path: '/manifest',
-    label: 'Manifest',
-    description: 'UPS console manifests: upload, holds, TP letter, MAWB, TR-6 and bill',
-    icon: ScrollText,
-    section: 'Customs Operations',
-  },
-  {
     key: PAGES.exportOperation,
     path: '/export-operation',
     label: 'Export Operation',
@@ -185,6 +177,14 @@ export const PAGE_LIST = [
     description: 'Approvals, payments and billing: lines and bills for the director, accounts to pay, jobs to bill',
     icon: BadgeCheck,
     section: 'Accounts',
+  },
+  {
+    key: PAGES.manifest,
+    path: '/manifest',
+    label: 'Manifest',
+    description: 'UPS console manifests: upload, holds, TP letter, MAWB, TR-6 and bill',
+    icon: ScrollText,
+    section: 'Customs Operations',
   },
   {
     key: PAGES.profile,
