@@ -1,6 +1,8 @@
 import { Suspense, useLayoutEffect, useRef } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import PageLoader from '@/components/common/PageLoader'
+import GlobalSearch from '@/components/common/GlobalSearch'
+import { useJobSearchShortcut } from '@/components/common/jobSearch'
 import { useAppearanceAutosave } from '@/hooks/useAppearanceAutosave'
 import Sidebar from './Sidebar'
 import TopBar from './TopBar'
@@ -34,6 +36,7 @@ function usePageTransition() {
 export default function MainLayout() {
   useAppearanceAutosave()
   const pageRef = usePageTransition()
+  const canSearchJobs = useJobSearchShortcut()
   return (
     <div className="tw:flex tw:h-full tw:overflow-hidden tw:bg-(--bg-main)">
       <Sidebar />
@@ -47,6 +50,7 @@ export default function MainLayout() {
           </div>
         </main>
       </div>
+      {canSearchJobs && <GlobalSearch />}
     </div>
   )
 }

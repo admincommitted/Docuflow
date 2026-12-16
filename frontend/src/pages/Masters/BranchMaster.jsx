@@ -4,16 +4,33 @@ import { Button, FormField, IconButton, Input } from '@/components/ui'
 import { notify } from '@/components/ui/notify'
 import { PAGES } from '@/routes/pages'
 import axiosInstance, { errorMessage } from '@/utils/axiosInstance'
-import { ActiveToggle, AUDIT_COLUMNS, MasterShell, MasterTable, STATUS_COLUMN, useMasterList } from './shared'
+import {
+  ActiveToggle,
+  AUDIT_COLUMNS,
+  AUDIT_COMPACT_COLUMNS,
+  DuplicateNote,
+  MasterShell,
+  MasterTable,
+  STATUS_COLUMN,
+  useDuplicateHint,
+  useMasterList,
+} from './shared'
 
 // Branch (old /Branch/BranchMaster + BranchReport): two fields, so the form sits above the table (no popup).
 
 const URL = '/masters/branches'
 const EMPTY = { name: '', code: '' }
 
-function BranchForm({ editing, onDone }) {
+function BranchForm({ editing, rows, onDone }) {
   const [form, setForm] = useState(() => (editing ? { name: editing.name, code: editing.code || '' } : EMPTY))
   const [saving, setSaving] = useState(false)
+  const nameTwin = useDuplicateHint(rows, form.name, { exceptId: editing?.id, label: 'branch' })
+  const codeTwin = useDuplicateHint(rows, form.code, {
+    key: 'code',
+    exceptId: editing?.id,
+    label: 'branch',
+    field: 'code',
+  })
   const set = (name) => (event) => setForm((current) => ({ ...current, [name]: event.target.value.toUpperCase() }))
 
   const save = async (event) => {
@@ -51,6 +68,7 @@ function BranchForm({ editing, onDone }) {
         <Eraser /> Clear
       </Button>
       {editing && <span className="tw:text-[12px] tw:text-muted-foreground">Editing {editing.name}</span>}
+      <DuplicateNote text={nameTwin || codeTwin} className="tw:basis-full" />
     </form>
   )
 }
@@ -68,6 +86,7 @@ function BranchMasterTab() {
   const columns = [
     { key: 'name', header: 'Branch name' },
     { key: 'code', header: 'Code' },
+    ...AUDIT_COMPACT_COLUMNS,
     STATUS_COLUMN,
     {
       key: 'actions',
@@ -93,8 +112,14 @@ function BranchMasterTab() {
 
   return (
     <>
-      <BranchForm key={formKey} editing={editing} onDone={done} />
-      <MasterTable rows={rows} columns={columns} searchKeys={['name', 'code']} placeholder="Search branch" />
+      <BranchForm key={formKey} editing={editing} rows={rows} onDone={done} />
+      <MasterTable
+        rows={rows}
+        columns={columns}
+        searchKeys={['name', 'code']}
+        placeholder="Search branch"
+        bulkActive={{ url: URL, label: 'branches', onChanged: reload }}
+      />
     </>
   )
 }

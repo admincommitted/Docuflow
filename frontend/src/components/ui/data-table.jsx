@@ -34,6 +34,7 @@ function CellBox({ maxWidth, children }) {
  * columns: [{ key, header, title, align, width, maxWidth (px, default 250: longer text wraps), className (cells), headerClassName (heading), cell: (row, index) => content }]
  * selection: { keys, onToggle(key), onToggleAll() } adds a tick column.
  * rowClassName(row) colours a row (status); onRowContextMenu(row, event) for a right-click menu.
+ * onRowClick(row, index, event); onRowHover(row) on mouse enter (start loading what a click opens).
  * On a phone the rows show as cards; mobileCards={false} keeps the grid.
  */
 function DataTable({
@@ -44,6 +45,7 @@ function DataTable({
   onRowClick,
   onRowDoubleClick,
   onRowContextMenu,
+  onRowHover,
   rowClassName,
   rowTitle,
   selection,
@@ -94,7 +96,8 @@ function DataTable({
               data-state={key === selectedKey ? 'selected' : undefined}
               aria-selected={key === selectedKey}
               title={rowTitle}
-              onClick={onRowClick && (() => onRowClick(row, index))}
+              onClick={onRowClick && ((event) => onRowClick(row, index, event))}
+              onMouseEnter={onRowHover && (() => onRowHover(row))}
               onDoubleClick={onRowDoubleClick && (() => onRowDoubleClick(row, index))}
               onContextMenu={
                 onRowContextMenu &&

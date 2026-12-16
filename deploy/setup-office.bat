@@ -1,7 +1,7 @@
 @echo off
 REM Docuflow on the office PC - run ONCE after cloning (double-click, or from cmd).
-REM Installs packages, builds the frontend, starts both apps under PM2,
-REM and makes PM2 start them again every time this Windows user logs in.
+REM Installs packages, builds the frontend, starts Docuflow under PM2 (one process: the API also serves the app),
+REM and makes PM2 start it again every time this Windows user logs in.
 setlocal
 cd /d "%~dp0.."
 
@@ -36,10 +36,10 @@ call pm2 save || goto :fail
 
 call "%~dp0autostart.bat" || goto :fail
 
-set "WEBPORT=5180"
-for /f "tokens=1,* delims==" %%a in ('findstr /b /c:"VITE_DEV_PORT=" "frontend\.env" 2^>nul') do set "WEBPORT=%%b"
+set "APIPORT=5100"
+for /f "tokens=1,* delims==" %%a in ('findstr /b /c:"PORT=" "backend\.env" 2^>nul') do set "APIPORT=%%b"
 echo.
-echo Done. Docuflow: http://localhost:%WEBPORT%   (check with: pm2 list)
+echo Done. Docuflow: http://localhost:%APIPORT%   (check with: pm2 list)
 pause
 exit /b 0
 

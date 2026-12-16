@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useMatch } from 'react-router-dom'
 import { ChevronRight, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import BrandMark from '@/components/common/BrandMark'
+import { JobSearchButton } from '@/components/common/GlobalSearch'
 import { Hint, IconButton, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
 import { cn } from '@/lib/utils'
-import { PAGE_LIST, canOpenPage } from '@/routes/pages'
+import { PAGES, PAGE_LIST, canOpenPage } from '@/routes/pages'
 import { useAppearanceStore, useAuthStore } from '@/store'
 import { useUiStore } from '@/store/uiStore'
 import { ThemeToggle, UserMenu } from './TopBar'
@@ -152,15 +153,18 @@ export default function Sidebar() {
   const collapsed = useAppearanceStore((state) => state.sidebarCollapsed)
   const setAppearance = useAppearanceStore((state) => state.setAppearance)
   const pages = useAuthStore((state) => state.pages)
+  const canSearchJobs = pages.includes(PAGES.importOperation) || pages.includes(PAGES.exportOperation)
   const mobileMenuOpen = useUiStore((state) => state.mobileMenuOpen)
   const setMobileMenuOpen = useUiStore((state) => state.setMobileMenuOpen)
   const closeMobileMenu = () => setMobileMenuOpen(false)
   // a sub-menu entry shows when the user may open one of its pages (a master or its report)
-  const menu = PAGE_LIST.filter((page) => canOpenPage(page, pages)).map((page) =>
-    page.children
-      ? { ...page, children: page.children.filter((child) => child.pages.some((key) => pages.includes(key))) }
-      : page,
-  )
+  const menu = PAGE_LIST.filter((page) => canOpenPage(page, pages))
+    .map((page) =>
+      page.children
+        ? { ...page, children: page.children.filter((child) => child.pages.some((key) => pages.includes(key))) }
+        : page,
+    )
+    .filter((page) => !page.children || page.children.length) // e.g. Masters for a user who only had Quotation
 
   return (
     <>
@@ -224,6 +228,12 @@ export default function Sidebar() {
             onClick={closeMobileMenu}
           />
         </div>
+
+        {canSearchJobs && (
+          <div className={cn('tw:shrink-0 tw:p-1.5 tw:pb-0', collapsed && 'tw:lg:flex tw:lg:justify-center')}>
+            <JobSearchButton collapsed={collapsed} />
+          </div>
+        )}
 
         <nav
           className={cn('tw:flex tw:flex-1 tw:flex-col tw:overflow-y-auto tw:p-1.5', collapsed && 'tw:lg:items-center')}

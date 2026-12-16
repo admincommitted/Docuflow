@@ -139,3 +139,28 @@ export const expenseCloseQuery = expenseCloseFields.superRefine(checkExpenseClos
 export const expenseCloseBody = expenseCloseFields
   .extend({ expected: z.coerce.number().int().min(1, 'Nothing to change in this range') })
   .superRefine(checkExpenseCloseRange);
+
+// ---- job tracker, global search, party summary, ticked rows ----
+export const BULK_LIMITS = Object.freeze({ docsZip: 50, challan: 100, labels: 50, money: 500 });
+
+const idList = (max, what) =>
+  z.object({
+    ids: z
+      .array(id)
+      .min(1, 'Tick at least one row')
+      .max(max, `Tick at most ${max} rows for ${what}`)
+      .transform((ids) => [...new Set(ids)]),
+  });
+
+export const docsZipBody = idList(BULK_LIMITS.docsZip, 'one zip');
+export const challanBody = idList(BULK_LIMITS.challan, 'one print');
+export const labelsBody = idList(BULK_LIMITS.labels, 'one label print');
+export const moneyBody = idList(BULK_LIMITS.money, 'expense figures');
+
+export const searchQuery = z.object({
+  q: z.string().trim().min(3, 'Type at least 3 characters').max(60),
+});
+
+export const partyQuery = z.object({
+  name: z.string().trim().min(2, 'Pick a party').max(500),
+});

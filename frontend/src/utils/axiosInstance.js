@@ -50,6 +50,8 @@ function withCache(adapter, instance) {
 
   return async (config) => {
     const method = String(config.method || 'get').toLowerCase()
+    // { readOnly: true }: a POST that only reads (estimate): it changes nothing, so the kept reads stay
+    if (method !== 'get' && config.readOnly) return adapter(config)
     if (method !== 'get') {
       generation += 1
       cache.clear()

@@ -4,6 +4,10 @@ import { checkDatabase, closeDatabase, databaseLabel } from './config/database.j
 import { runDbSetup } from './config/dbSetup.js';
 import { createApp } from './app.js';
 import { warmDashboardCache } from './modules/dashboard/dashboard.service.js';
+import { warmDocsIndex } from './modules/customs/operation/operation.docsIndex.js';
+import { warmJobIndex } from './modules/customs/operation/operation.jobIndex.js';
+
+const WARM_DELAY_MS = 3000;
 
 process.on('unhandledRejection', (reason) => console.error('[Global] Unhandled Rejection:', reason));
 
@@ -13,6 +17,8 @@ async function connectDatabase() {
     const { databaseName } = await checkDatabase();
     console.log(`MS SQL connected: ${databaseLabel()} (${databaseName})`);
     warmDashboardCache();
+    // the in-memory lists behind the job search, party summary and missing-documents badge, after the dashboard
+    setTimeout(() => warmJobIndex().finally(() => warmDocsIndex()), WARM_DELAY_MS);
   } catch (error) {
     console.warn(`[DB] Not connected (${databaseLabel()}): ${error.message}`);
   }

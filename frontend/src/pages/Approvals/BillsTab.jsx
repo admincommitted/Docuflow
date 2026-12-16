@@ -3,7 +3,7 @@ import { Check, CheckCheck, FileText, Undo2 } from 'lucide-react'
 import { Badge, Button, Hint, IconButton } from '@/components/ui'
 import { notify } from '@/components/ui/notify'
 import ReasonDialog from '@/pages/Expense/ReasonDialog'
-import { ConfirmDialog } from '@/pages/Dsr/dsrList'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { errorMessage } from '@/utils/axiosInstance'
 import { blobErrorMessage, openBlobInNewTab } from '@/utils/fileDownload'
 import {

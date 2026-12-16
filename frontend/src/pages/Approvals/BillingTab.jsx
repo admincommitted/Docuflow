@@ -14,7 +14,7 @@ import {
 import { notify } from '@/components/ui/notify'
 import MakeBillDialog from '@/pages/Expense/MakeBillDialog'
 import { fetchExpenseFile } from '@/pages/Expense/expenseApi'
-import { ConfirmDialog } from '@/pages/Dsr/dsrList'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { useAuthStore } from '@/store/authStore'
 import { daysAgo } from '@/utils/dates'
 import { errorMessage, prefetchApi } from '@/utils/axiosInstance'

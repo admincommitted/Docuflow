@@ -8,6 +8,8 @@ import { dmyDayList } from '../../../core/sql/dmyDays.js';
 import { RECORD_TYPES, ROW_DOCUMENTS } from './operation.constants.js';
 import { toShipmentRow } from './operation.mapper.js';
 import { physicalPathOf } from './operation.files.js';
+import { delayOf, indiaToday, missingDocsOf, needsUploadedDocs } from './operation.insights.js';
+import { firstDocIdFor, refreshDocsIndex, uploadedDocCounts } from './operation.docsIndex.js';
 
 const MAX_ROWS = 5000;
 const LONG_RANGE_DAYS = 31;
@@ -17,7 +19,7 @@ const execObjects = (query) => db.execute(query, 'objects');
 
 // The columns of the old list procedures (Shipping_BY_Date, AllBEO, AllLEO, ViewReleaseOrHandoverAtOperation) without
 // df.currStatus: the whole DSR history, ~40% of a list, and the grid never shows it.
-const SHIPMENT_COLUMNS = [
+export const SHIPMENT_COLUMNS = [
   'BE_Or_SE_Type',
   'Job_Id',
   'Port_Code',
@@ -86,7 +88,7 @@ const portFilter = (shipmentType, length, strict) =>
 
 const boeTypeFilter = (boeType, length) => sql` AND LTRIM(RTRIM(e.BE_Or_SE_Type)) = ${varchar(boeType, length)}`;
 
-const LOCATION_APPLY = sql`
+export const LOCATION_APPLY = sql`
   OUTER APPLY (SELECT TOP 1 currentlocation FROM UlipLdbTrackLog ultl
     WHERE ultl.be_or_se_no = e.be_or_se_no AND ultl.be_or_se_date = e.be_or_se_date ORDER BY ultl.id DESC) ultl`;
 
@@ -174,9 +176,41 @@ async function paramSearch(procedure, query) {
   return { rows, total: Number(recordsets[1]?.[0]?.TotalCount ?? rows.length) };
 }
 
+// the first BE / SB day a list can hold, so the documents index covers it (null: only the new documents)
+const firstListDay = (query) =>
+  ['date', 'released', 'gatepass'].includes(query.mode)
+    ? query.from
+    : query.mode === 'today'
+      ? new Date(indiaToday()).toISOString().slice(0, 10)
+      : null;
+
+/**
+ * Each row's delay alert and missing documents. The uploaded documents come from the in-memory index, which read the
+ * new uploads while the list query ran; when it cannot be read the rows go out without the upload checks.
+ */
+async function addInsights(recordTypeKey, shipments, docsReady) {
+  let uploaded = null;
+  if (docsReady) {
+    try {
+      await docsReady;
+      uploaded = await uploadedDocCounts(shipments);
+    } catch (error) {
+      console.warn('[Docs index]', error.message);
+    }
+  }
+  const today = indiaToday();
+  for (const row of shipments) {
+    row.delay = delayOf(recordTypeKey, row, today);
+    row.missingDocs = missingDocsOf(recordTypeKey, row, uploaded?.get(row.id) ?? null);
+  }
+}
+
 /** The list for one record type: the same rows as the old stored procedures (old pages) give. */
 export async function listShipments(recordTypeKey, query) {
   const { recordType, paramProcedure } = RECORD_TYPES[recordTypeKey];
+  const docsReady = needsUploadedDocs(recordTypeKey) ? refreshDocsIndex(firstListDay(query)) : null;
+  // the list may fail before the index answers; its own error is the one the user sees
+  docsReady?.catch(() => {});
   let rows;
   let total;
 
@@ -210,6 +244,7 @@ export async function listShipments(recordTypeKey, query) {
 
   total ??= rows.length;
   const shipments = rows.slice(0, MAX_ROWS).map(toShipmentRow);
+  await addInsights(recordTypeKey, shipments, docsReady);
   return { shipments, total, truncated: total > MAX_ROWS };
 }
 
@@ -250,20 +285,48 @@ export async function documentOf(recordTypeKey, id, kind) {
   return existingFile(shipment[column]);
 }
 
-/** The supporting documents uploaded for a row (old "Docs" zip), as paths that exist on this server. */
-export async function supportingDocumentsOf(recordTypeKey, id) {
-  const shipment = await shipmentById(recordTypeKey, id);
+const safeFilePart = (value) => String(value ?? '').replace(/[^\w-]/g, '_');
+
+/**
+ * The supporting documents of several rows (old "Docs" zip): [{ shipment, files }] in the order of `ids`, files as
+ * paths that exist on this server. ShippingDocs has no index on the job id, so only the documents created since the
+ * first job's BE / SB day are read (docsId grows with time, a clustered range).
+ */
+export async function supportingDocumentsOfMany(recordTypeKey, ids) {
+  const list = [...new Set(ids.map(Number))];
+  const shipments = await execObjects(sql`
+    SELECT e.Email_Configuration_Id AS id, e.BE_Or_SE_No AS beNo, e.BE_Or_SE_Date AS beDate, e.Job_Id AS jobId
+    FROM Email_Configuration e
+    WHERE e.Email_Configuration_Id IN (${sql.raw(list.join(', '))})
+      AND e.Record_Type = CAST(${RECORD_TYPES[recordTypeKey].recordType} AS varchar(100))`);
+  if (!shipments.length) return [];
+  const afterId = await firstDocIdFor(shipments.map((shipment) => shipment.beDate));
   // as old downloadSupporting, but the old console pages saved their documents under the console's own id in the same
   // column, so a console document whose number is not this job's is left out of the job's zip
   const rows = await execObjects(sql`
-    SELECT sd.Docs_Url FROM ShippingDocs sd
-    WHERE sd.Email_Configuration_Id = ${id}
+    SELECT sd.Email_Configuration_Id AS jobId, sd.Docs_Url AS url FROM ShippingDocs sd
+    INNER JOIN Email_Configuration e ON e.Email_Configuration_Id = sd.Email_Configuration_Id
+    WHERE sd.docsId > ${afterId} AND sd.Email_Configuration_Id IN (${sql.raw(shipments.map((s) => s.id).join(', '))})
       AND NOT EXISTS (SELECT 1 FROM consoleShipment cs
         WHERE cs.id = sd.Email_Configuration_Id AND cs.shipmentNo = sd.BE_or_SE_No
-          AND ISNULL(sd.BE_or_SE_No, '') <> ISNULL(${shipment.beNo}, ''))`);
-  const files = rows
-    .map((row) => physicalPathOf(row.Docs_Url ?? row.docs_Url ?? row.docsUrl))
-    .filter((fullPath) => fullPath && fs.existsSync(fullPath));
-  if (!files.length) throw new NotFoundError('No supporting documents found for this row.');
-  return { files, zipName: `${String(shipment.beNo || id).replace(/[^\w-]/g, '_')}_documents.zip` };
+          AND ISNULL(sd.BE_or_SE_No, '') <> ISNULL(e.BE_Or_SE_No, ''))
+    ORDER BY sd.docsId`);
+  const byId = new Map(shipments.map((shipment) => [shipment.id, { shipment, files: [] }]));
+  for (const row of rows) {
+    const fullPath = physicalPathOf(row.url);
+    if (fullPath && fs.existsSync(fullPath)) byId.get(row.jobId)?.files.push(fullPath);
+  }
+  return list.map((id) => byId.get(id)).filter(Boolean);
 }
+
+/** The supporting documents uploaded for a row (old "Docs" zip), as paths that exist on this server. */
+export async function supportingDocumentsOf(recordTypeKey, id) {
+  const [found] = await supportingDocumentsOfMany(recordTypeKey, [id]);
+  if (!found) throw new NotFoundError('Shipment not found');
+  if (!found.files.length) throw new NotFoundError('No supporting documents found for this row.');
+  return { files: found.files, zipName: `${safeFilePart(found.shipment.beNo || id)}_documents.zip` };
+}
+
+/** One folder name per job in the bulk zip: BE / SB no + date (job no when there is no BE / SB no). */
+export const zipFolderOf = (shipment) =>
+  safeFilePart([shipment.beNo, shipment.beDate].filter(Boolean).join('_') || shipment.jobId || `job_${shipment.id}`);

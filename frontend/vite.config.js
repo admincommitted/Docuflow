@@ -26,7 +26,7 @@ export default defineConfig(({ mode }) => {
       alias: [{ find: /^@\//, replacement: fileURLToPath(new URL('./src/', import.meta.url)) }],
     },
     server: network,
-    // "vite preview" serves the built app (dist/) on the office PC under PM2, same port and network
+    // "vite preview" only to check a build by hand; on the office PC the backend serves dist/ itself
     preview: network,
   }
 })

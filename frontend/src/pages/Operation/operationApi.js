@@ -158,3 +158,77 @@ export async function applyExpenseClose(recordType, body) {
   const { data } = await axiosInstance.post(`/operations/expense-close/${recordType}`, body)
   return data.data
 }
+
+// ---- job tracker, ticked rows, global search, party summary ----
+
+export const jobSummaryUrl = (recordType, id) => `${rowUrl(recordType, id)}/summary`
+
+/** -> { job, timeline, delay, dsr, documents, money? } (money only for users allowed to see expenses / bills) */
+export async function fetchJobSummary(recordType, id) {
+  const { data } = await axiosInstance.get(jobSummaryUrl(recordType, id))
+  return data.data
+}
+
+export const prefetchJobSummary = (recordType, id) => prefetchApi(jobSummaryUrl(recordType, id))
+
+/** Expense / bill of the rows on screen: { [id]: { expense, billed, difference, state, noBill } } */
+export async function fetchListMoney(recordType, ids) {
+  const { data } = await axiosInstance.post(`/operations/${recordType}/money`, { ids }, { readOnly: true })
+  return data.data
+}
+
+const fileNameOf = (response, fallback) =>
+  /filename="?([^";]+)"?/i.exec(response.headers['content-disposition'] || '')?.[1] || fallback
+
+/** One zip, a folder per ticked job. -> { blob, fileName, jobs } */
+export async function fetchBulkDocsZip(recordType, ids) {
+  const response = await axiosInstance.post(
+    `/operations/${recordType}/bulk/docs-zip`,
+    { ids },
+    { responseType: 'blob', readOnly: true },
+  )
+  return {
+    blob: response.data,
+    fileName: fileNameOf(response, `${recordType}_documents.zip`),
+    jobs: Number(response.headers['x-job-count']) || 0,
+  }
+}
+
+export async function fetchBulkChallan(recordType, ids) {
+  const { data } = await axiosInstance.post(
+    `/operations/${recordType}/bulk/challan`,
+    { ids },
+    { responseType: 'blob', readOnly: true },
+  )
+  return data
+}
+
+/** -> { blob, printed, skipped: ['BE no', ...] } */
+export async function fetchBulkLabels(recordType, ids) {
+  const response = await axiosInstance.post(
+    `/operations/${recordType}/bulk/labels`,
+    { ids },
+    { responseType: 'blob', readOnly: true },
+  )
+  const skipped = decodeURIComponent(response.headers['x-skipped-jobs'] || '')
+  return {
+    blob: response.data,
+    printed: Number(response.headers['x-printed-jobs']) || 0,
+    skipped: skipped ? skipped.split(', ') : [],
+  }
+}
+
+/** -> { results: [{ id, recordType, beNo, beDate, jobId, partyName, portCode, mode, matched }] } */
+export async function searchJobs(q, signal) {
+  const { data } = await axiosInstance.get('/operations/search', { params: { q }, signal })
+  return data.data
+}
+
+const partyUrl = '/operations/party-summary'
+
+export async function fetchPartySummary(name) {
+  const { data } = await axiosInstance.get(partyUrl, { params: { name } })
+  return data.data
+}
+
+export const prefetchPartySummary = (name) => name && prefetchApi(partyUrl, { name })

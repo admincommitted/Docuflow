@@ -15,8 +15,9 @@ import {
 } from '@/components/ui'
 import { notify } from '@/components/ui/notify'
 import { errorMessage } from '@/utils/axiosInstance'
-import { fetchQuotation } from './quotationApi'
+import { fetchQuotation, prefetchRateCardProps } from './quotationApi'
 import { BASIS_LABEL, dmy } from './quotationShared'
+import QuotationEstimate from './QuotationEstimate'
 
 const money = (value) => Number(value ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })
 
@@ -102,7 +103,9 @@ export default function QuotationView({ quotation, onClose, onPrint, printing })
       <DialogContent className="tw:sm:max-w-6xl">
         <DialogHeader>
           <DialogTitle>Quotation #{quotation.id}</DialogTitle>
-          <DialogDescription>{quotation.clientName} · every charge line of the rate card</DialogDescription>
+          <DialogDescription>
+            {quotation.clientName} · every charge line of the rate card, and an estimate
+          </DialogDescription>
         </DialogHeader>
         <DialogBody>
           {card ? (
@@ -111,6 +114,7 @@ export default function QuotationView({ quotation, onClose, onPrint, printing })
               <div className="tw:overflow-auto tw:rounded-lg tw:border tw:border-border">
                 <DataTable columns={COLUMNS} rows={card.lines} emptyText="No charge line" />
               </div>
+              <QuotationEstimate quotationId={quotation.id} />
             </>
           ) : (
             <>
@@ -120,7 +124,12 @@ export default function QuotationView({ quotation, onClose, onPrint, printing })
           )}
         </DialogBody>
         <DialogFooter showCloseButton>
-          <Button onClick={() => onPrint(quotation)} disabled={printing}>
+          <Button
+            onClick={() => onPrint(quotation)}
+            disabled={printing}
+            disabledHint="Wait: the rate card is opening"
+            {...prefetchRateCardProps(quotation.id)}
+          >
             {printing ? <LoaderCircle className="tw:animate-spin" /> : <Printer />} Print rate card
           </Button>
         </DialogFooter>

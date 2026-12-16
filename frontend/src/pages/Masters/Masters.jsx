@@ -6,7 +6,6 @@ import BranchMaster from './BranchMaster'
 import CompanyDocs from './CompanyDocs'
 import DepartmentMaster from './DepartmentMaster'
 import EmailMaster from './EmailMaster'
-import QuotationMaster from './QuotationMaster'
 import SimpleMasterPage from './SimpleMasters'
 import UserMaster from './UserMaster'
 
@@ -23,13 +22,14 @@ const MASTER_PAGES = {
   'cargo-type': { pages: [PAGES.masterCargoType], element: <SimpleMasterPage masterKey="cargoTypes" /> },
   charges: { pages: [PAGES.masterCharges], element: <SimpleMasterPage masterKey="charges" /> },
   status: { pages: [PAGES.masterStatus], element: <SimpleMasterPage masterKey="statusSteps" /> },
-  quotations: { pages: [PAGES.masterQuotation, PAGES.masterQuotationReport], element: <QuotationMaster /> },
   'company-docs': { pages: [PAGES.masterCompanyDocs, PAGES.masterCompanyDocsReport], element: <CompanyDocs /> },
 }
 
 export default function Masters() {
   const { kind } = useParams()
   const pages = useAuthStore((state) => state.pages)
+  // Quotation moved out of Masters to its own menu item: old links and bookmarks still land there
+  if (kind === 'quotations') return <Navigate to="/quotations" replace />
   const open = Object.entries(MASTER_PAGES).filter(([, master]) => master.pages.some((key) => pages.includes(key)))
   const master = open.find(([slug]) => slug === kind)
   if (!master) return open.length ? <Navigate to={`/masters/${open[0][0]}`} replace /> : <Navigate to="/" replace />

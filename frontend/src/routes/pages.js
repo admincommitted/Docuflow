@@ -123,12 +123,6 @@ export const PAGE_LIST = [
       { path: '/masters/charges', label: 'Charges Master', icon: Banknote, pages: [PAGES.masterCharges] },
       { path: '/masters/status', label: 'Status Master', icon: ListChecks, pages: [PAGES.masterStatus] },
       {
-        path: '/masters/quotations',
-        label: 'Quotations',
-        icon: ReceiptText,
-        pages: [PAGES.masterQuotation, PAGES.masterQuotationReport],
-      },
-      {
         path: '/masters/company-docs',
         label: 'Company Documents',
         icon: FileBadge,
@@ -168,6 +162,16 @@ export const PAGE_LIST = [
     label: 'Export Operation',
     description: 'Shipping bills, LEO and documents',
     icon: CircleArrowRight, // as in the old app (fa-arrow-circle-right)
+    section: 'Customs Operations',
+  },
+  {
+    // client rate cards: was under Masters, now its own menu item (same page keys)
+    key: PAGES.masterQuotation,
+    alsoKeys: [PAGES.masterQuotationReport],
+    path: '/quotations',
+    label: 'Quotation',
+    description: 'Client rate cards: rates, validity, estimate and print',
+    icon: ReceiptText,
     section: 'Customs Operations',
   },
   {

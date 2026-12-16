@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { History, LockOpen } from 'lucide-react'
 import { Badge, IconButton } from '@/components/ui'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { notify } from '@/components/ui/notify'
 import { PAGES } from '@/routes/pages'
 import { useAuthStore } from '@/store'
@@ -8,7 +9,6 @@ import axiosInstance, { errorMessage } from '@/utils/axiosInstance'
 import { DsrHistoryDialog } from './DsrHistory'
 import {
   ByOnCell,
-  ConfirmDialog,
   DaysBadge,
   DsrFilterForm,
   ListTable,

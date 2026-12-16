@@ -68,5 +68,35 @@ export const quotationListQuery = z.object({
   mode: optionalKey(['Air', 'Sea']),
   status: z.enum(['active', 'inactive', 'all']).default('active'),
   validOn: optionalIsoDate,
+  expiry: optionalKey(['expiring', 'expired']),
   search: text(100),
+});
+
+export const EXPIRING_DAYS = 15;
+
+const estimateValue = z.preprocess(
+  (value) => (value === '' || value == null ? 0 : value),
+  z.coerce.number({ error: 'Must be a number' }).min(0, 'Cannot be below 0').max(1e12),
+);
+
+export const estimateBody = z.object({
+  values: z
+    .object({
+      chargeableWeight: estimateValue,
+      grossWeight: estimateValue,
+      packages: estimateValue,
+      items: estimateValue,
+      assessableValue: estimateValue,
+      duty: estimateValue,
+    })
+    .partial()
+    .default({}),
+  mode: z.enum(['mandatory', 'all']).default('mandatory'),
+  include: z.array(id).max(200).default([]),
+});
+
+export const renewBody = z.object({
+  validFrom: isoDate,
+  validTo: isoDate,
+  disableOld: z.boolean().default(true),
 });

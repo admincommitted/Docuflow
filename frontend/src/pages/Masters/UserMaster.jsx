@@ -34,7 +34,17 @@ import { notify } from '@/components/ui/notify'
 import { PAGES } from '@/routes/pages'
 import { useAuthStore } from '@/store'
 import axiosInstance, { errorMessage } from '@/utils/axiosInstance'
-import { ActiveToggle, AUDIT_COLUMNS, MasterShell, MasterTable, STATUS_COLUMN, useMasterList } from './shared'
+import {
+  ActiveToggle,
+  AUDIT_COLUMNS,
+  AUDIT_COMPACT_COLUMNS,
+  DuplicateNote,
+  MasterShell,
+  MasterTable,
+  STATUS_COLUMN,
+  useDuplicateHint,
+  useMasterList,
+} from './shared'
 
 // User (old /User/UserMaster, UserReport, UserPermission): add / edit in a popup, menu rights in a popup.
 
@@ -106,9 +116,16 @@ function problemOf(form, editing) {
   return null
 }
 
-function UserForm({ editing, options, onClose, onSaved }) {
+function UserForm({ editing, users, options, onClose, onSaved }) {
   const [form, setForm] = useState(() => formOf(editing))
   const [saving, setSaving] = useState(false)
+  const emailTwin = useDuplicateHint(users, form.email, {
+    key: 'email',
+    exceptId: editing?.id,
+    label: 'user',
+    field: 'e-mail',
+  })
+  const nameTwin = useDuplicateHint(users, form.name, { exceptId: editing?.id, label: 'user' })
   const set = (name, value) => setForm((current) => ({ ...current, [name]: value }))
   const setText = (name, transform) => (event) =>
     set(name, transform ? transform(event.target.value) : event.target.value)
@@ -169,9 +186,11 @@ function UserForm({ editing, options, onClose, onSaved }) {
         <div className="tw:grid tw:grid-cols-1 tw:gap-2 tw:sm:grid-cols-2 tw:lg:grid-cols-4">
           <FormField label="User name *" className="tw:sm:col-span-2">
             <Input value={form.name} onChange={setText('name', (value) => value.toUpperCase())} maxLength={200} />
+            <DuplicateNote text={nameTwin} />
           </FormField>
           <FormField label="E-mail *" className="tw:sm:col-span-2">
             <Input type="email" value={form.email} onChange={setText('email')} maxLength={200} />
+            <DuplicateNote text={emailTwin} />
           </FormField>
           <FormField label={`Password ${editing ? `(${keepHint})` : '*'}`}>
             <PasswordInput
@@ -276,7 +295,7 @@ function UserForm({ editing, options, onClose, onSaved }) {
   )
 }
 
-function UserDialog({ open, editing, options, onClose, onSaved }) {
+function UserDialog({ open, editing, users, options, onClose, onSaved }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="tw:sm:max-w-4xl">
@@ -290,6 +309,7 @@ function UserDialog({ open, editing, options, onClose, onSaved }) {
           <UserForm
             key={editing?.id ?? 'new'}
             editing={editing}
+            users={users}
             options={options}
             onClose={onClose}
             onSaved={onSaved}
@@ -516,6 +536,7 @@ function UsersTab({ permissionOnly = false }) {
     { key: 'roles', header: 'Roles', cell: rolesCell, exportValue: (row) => row.roles.join(', ') },
     { key: 'branch', header: 'Branch' },
     { key: 'department', header: 'Department' },
+    ...AUDIT_COMPACT_COLUMNS,
     STATUS_COLUMN,
     {
       key: 'actions',
@@ -554,6 +575,9 @@ function UsersTab({ permissionOnly = false }) {
         columns={columns}
         searchKeys={SEARCH_KEYS}
         placeholder="Search name, e-mail, mobile ..."
+        bulkActive={
+          !permissionOnly && { url: URL, label: 'users', onChanged: reload, canTick: (row) => row.id !== myId }
+        }
         tools={
           !permissionOnly && (
             <Button variant="default" onClick={() => setDialog({ editing: null })}>
@@ -566,6 +590,7 @@ function UsersTab({ permissionOnly = false }) {
         <UserDialog
           open={Boolean(dialog)}
           editing={dialog?.editing}
+          users={rows}
           options={options}
           onClose={() => setDialog(null)}
           onSaved={() => {

@@ -27,3 +27,18 @@ export function requireExpenseViewer(req, res, next) {
   if (page && [page, ...others].some((allowed) => pages.includes(allowed))) return next();
   return next(new ForbiddenError('You do not have access to this page'));
 }
+
+const MONEY_ROLES = ['ADMIN', 'DIRECTOR'];
+const MONEY_PAGES = [PAGES.billing, PAGES.accountPay, PAGES.approvalBill];
+
+/** Expense / bill figures of a job: Admin / Director, or the Billing, Accounts or Bill approval pages. */
+export const canSeeMoney = (user) =>
+  (user?.roles || []).some((role) => MONEY_ROLES.includes(role)) ||
+  (user?.pages || []).some((page) => MONEY_PAGES.includes(page));
+
+/** The record types (Import / Export) the user may open, by the operation page. */
+export const openRecordTypes = (user) =>
+  [
+    (user?.pages || []).includes(PAGES.importOperation) && 'import',
+    (user?.pages || []).includes(PAGES.exportOperation) && 'export',
+  ].filter(Boolean);

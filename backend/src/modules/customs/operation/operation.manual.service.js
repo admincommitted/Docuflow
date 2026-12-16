@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import ExcelJS from 'exceljs';
 import { db } from '../../../config/database.js';
 import { emailConfiguration } from '../../../db/schema/index.js';
@@ -239,8 +239,38 @@ const escapeHtml = (value) =>
     (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char],
   );
 
-export async function challanHtml(recordTypeKey, id) {
-  const [row] = await db
+// the template is a page head, one sheet (both copies of one job) and the script; a print of many jobs repeats the sheet
+const SHEET_START = CHALLAN_TEMPLATE.indexOf('<div class="sheet">');
+const SHEET_END = CHALLAN_TEMPLATE.indexOf('<script>');
+const CHALLAN_PARTS = {
+  head: CHALLAN_TEMPLATE.slice(0, SHEET_START),
+  sheet: CHALLAN_TEMPLATE.slice(SHEET_START, SHEET_END),
+  tail: CHALLAN_TEMPLATE.slice(SHEET_END),
+};
+const fillChallan = (text, values) =>
+  text.replace(/\{(\w+)\}/g, (match, name) => (name in values ? escapeHtml(values[name]) : match));
+
+const challanValues = (row, today) => {
+  const isImport = row.recordType === 'Import';
+  return {
+    shiperType: isImport ? 'Import' : 'Export',
+    shipmentName: isImport ? 'BOE' : 'SB',
+    emailConfigurationId: row.id,
+    currentDate: today,
+    importerExporterName: row.partyName,
+    clientName: row.clientName,
+    jobNo: row.jobId,
+    master: row.mawbNo,
+    house: row.hawbNo,
+    weight: row.weight,
+    quantity: row.packages,
+    beSbNo: row.beNo,
+    beSbDate: row.beDate,
+  };
+};
+
+async function challanRows(recordTypeKey, ids) {
+  return db
     .select({
       id: emailConfiguration.emailConfigurationId,
       recordType: emailConfiguration.recordType,
@@ -257,31 +287,23 @@ export async function challanHtml(recordTypeKey, id) {
     .from(emailConfiguration)
     .where(
       and(
-        eq(emailConfiguration.emailConfigurationId, id),
+        inArray(emailConfiguration.emailConfigurationId, ids),
         eq(emailConfiguration.recordType, RECORD_TYPES[recordTypeKey].recordType),
       ),
     );
-  if (!row) throw new NotFoundError('Shipment not found');
+}
 
-  const isImport = row.recordType === 'Import';
+/** Delivery challans of one or more jobs: one HTML page, one A4 sheet (two copies) per job, in the order of ids. */
+export async function challanHtml(recordTypeKey, ids) {
+  const list = [ids].flat();
+  const found = await challanRows(recordTypeKey, list);
+  const rows = list.map((id) => found.find((row) => row.id === id)).filter(Boolean);
+  if (!rows.length) throw new NotFoundError('Shipment not found');
+
   const today = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10).split('-').reverse().join('/');
-  const values = {
-    shiperType: isImport ? 'Import' : 'Export',
-    shipmentName: isImport ? 'BOE' : 'SB',
-    emailConfigurationId: row.id,
-    currentDate: today,
-    importerExporterName: row.partyName,
-    clientName: row.clientName,
-    jobNo: row.jobId,
-    master: row.mawbNo,
-    house: row.hawbNo,
-    weight: row.weight,
-    quantity: row.packages,
-    beSbNo: row.beNo,
-    beSbDate: row.beDate,
-  };
-  return {
-    html: CHALLAN_TEMPLATE.replace(/\{(\w+)\}/g, (match, name) => (name in values ? escapeHtml(values[name]) : match)),
-    fileName: `Challan ${String(row.beNo || row.id).replace(/[^\w-]/g, '_')}.html`,
-  };
+  const first = challanValues(rows[0], today);
+  const head = fillChallan(CHALLAN_PARTS.head, rows.length > 1 ? { ...first, beSbNo: `${rows.length} jobs` } : first);
+  const sheets = rows.map((row) => fillChallan(CHALLAN_PARTS.sheet, challanValues(row, today))).join('');
+  const name = rows.length > 1 ? `${rows.length} jobs` : String(rows[0].beNo || rows[0].id).replace(/[^\w-]/g, '_');
+  return { html: head + sheets + CHALLAN_PARTS.tail, fileName: `Challan ${name}.html` };
 }

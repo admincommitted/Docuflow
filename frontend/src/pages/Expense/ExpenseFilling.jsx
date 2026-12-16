@@ -10,6 +10,7 @@ import {
   ChevronRight,
   FileCheck,
   FileText,
+  Info,
   LoaderCircle,
   Lock,
   LockOpen,
@@ -119,6 +120,37 @@ const STAGES = {
   billPending: { label: 'Paid / bill pending', tab: 'Bill pending', variant: 'info' },
   billed: { label: 'Billed', tab: 'Billed', variant: 'success' },
   rejected: { label: 'Rejected', tab: 'Rejected', variant: 'destructive' },
+}
+
+// a line without a button in the Action column says why (approve / reject is only for lines waiting with the director)
+function noActionReason(row, data) {
+  switch (row.stage) {
+    case 'withDirector':
+      return 'Only a director can approve it'
+    case 'inAccount':
+      return 'Approved, waiting for payment'
+    case 'billPending':
+      return 'Approved and paid, waiting for bill'
+    case 'billed':
+      return 'Billed, nothing left to do'
+    case 'rejected':
+      return 'Rejected by the director'
+    case 'saved':
+      return data.shipment.isClosed ? 'Filling is closed, open it to edit' : 'Not sent yet, use Send'
+    default:
+      return null
+  }
+}
+
+function NoActionInfo({ text }) {
+  if (!text) return null
+  return (
+    <Hint text={text}>
+      <span className="tw:inline-flex tw:size-6 tw:items-center tw:justify-center tw:text-muted-foreground" tabIndex={0}>
+        <Info className="tw:size-3.5" />
+      </span>
+    </Hint>
+  )
 }
 
 const CLEARANCE_TYPES = ['Custom Clearence', 'Freight', 'Both']
@@ -671,7 +703,9 @@ function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
             disabled={busyId === row.id}
             onClick={() => remove(row)}
           />
-        ) : null,
+        ) : (
+          <NoActionInfo text={noActionReason(row, data)} />
+        ),
     },
     ...(tab === 'all'
       ? [

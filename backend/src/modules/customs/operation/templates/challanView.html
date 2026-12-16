@@ -105,7 +105,8 @@
   @media print {
     body { background: #fff; }
     .toolbar { display: none; }
-    .sheet { margin: 0; box-shadow: none; }
+    .sheet { margin: 0; box-shadow: none; break-after: page; }
+    .sheet:last-of-type { break-after: auto; }
     [contenteditable]:hover, [contenteditable]:focus { background: transparent; }
   }
 </style>
@@ -118,7 +119,7 @@
 </div>
 
 <div class="sheet">
-  <section class="copy" id="copy1">
+  <section class="copy">
     <div class="copy-label">Receiver copy</div>
     <div class="head">
       <svg class="logo" version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 100">
@@ -281,14 +282,17 @@ c6.5-2.3,13.4-3.6,20.3-3.6V132L214.6,132z M219.5,132.2c8-6.7,15.3-15.7,20.1-25.3
 
 <script>
   // The office copy is a clone of the receiver copy; anything typed or ticked in one copy is mirrored in the other.
+  // A print of several jobs has one sheet per job.
   (function () {
-    var first = document.getElementById('copy1');
-    var fields = first.querySelectorAll('[contenteditable], input[type=checkbox]');
-    fields.forEach(function (el, i) { el.setAttribute('data-sync', i); });
-    var second = first.cloneNode(true);
-    second.id = 'copy2';
-    second.querySelector('.copy-label').textContent = 'Office copy';
-    first.parentNode.appendChild(second);
+    document.querySelectorAll('.sheet').forEach(function (sheet, s) {
+      var first = sheet.querySelector('.copy');
+      first.querySelectorAll('[contenteditable], input[type=checkbox]').forEach(function (el, i) {
+        el.setAttribute('data-sync', s + '-' + i);
+      });
+      var second = first.cloneNode(true);
+      second.querySelector('.copy-label').textContent = 'Office copy';
+      sheet.appendChild(second);
+    });
 
     function mirror(event) {
       var el = event.target.closest('[data-sync]');

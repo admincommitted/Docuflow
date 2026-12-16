@@ -19,9 +19,13 @@ export function cachedRead(key, ttlMs, read) {
   return entry.promise;
 }
 
+// POSTs that only read (a body too large or nested for a query string): they change nothing, so the cache stays
+const READ_ONLY_POSTS = [/^\/masters\/quotations\/\d+\/estimate(\/print)?$/];
+
 /** Router middleware: a write (not GET / HEAD) empties the cache when it is answered. */
 export function clearApprovalsCacheOnWrite(req, res, next) {
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
+  const readOnly = READ_ONLY_POSTS.some((pattern) => pattern.test(req.path));
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !readOnly) {
     res.once('finish', clearApprovalsCache);
     res.once('close', clearApprovalsCache);
   }

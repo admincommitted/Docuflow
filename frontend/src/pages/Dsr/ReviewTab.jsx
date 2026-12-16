@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Badge, Button, IconButton } from '@/components/ui'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { notify } from '@/components/ui/notify'
 import { CalendarCheck, ListChecks, Lock, Pencil, Undo2 } from 'lucide-react'
 import { PAGES } from '@/routes/pages'
@@ -9,7 +10,6 @@ import DsrFormDialog from './DsrFormDialog'
 import StatusUpdateDialog from './StatusUpdateDialog'
 import {
   ByOnCell,
-  ConfirmDialog,
   DaysBadge,
   DsrFilterForm,
   LastUpdateCell,

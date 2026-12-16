@@ -3,20 +3,27 @@ import multer from 'multer';
 import { requirePage } from '../../../middlewares/auth.middleware.js';
 import { validate } from '../../../middlewares/validate.middleware.js';
 import { PAGES } from '../../auth/permissions.js';
-import { requireRecordTypePage } from './operation.access.js';
+import { ForbiddenError } from '../../../core/http/index.js';
+import { canSeeMoney, openRecordTypes, requireRecordTypePage } from './operation.access.js';
 import * as controller from './operation.controller.js';
 import {
   airlineQuery,
   barcodeBody,
+  challanBody,
   clientAddressQuery,
   detailsBody,
+  docsZipBody,
   documentParams,
   expenseCloseBody,
   expenseCloseQuery,
+  labelsBody,
   listQuery,
   manualShipmentBody,
+  moneyBody,
+  partyQuery,
   recordTypeParams,
   rowParams,
+  searchQuery,
   statusBody,
 } from './operation.validation.js';
 
@@ -32,6 +39,15 @@ const forRow = [requireRecordTypePage, validate({ params: rowParams })];
 router.get('/airline', validate({ query: airlineQuery }), controller.airline);
 router.get('/client-addresses', validate({ query: clientAddressQuery }), controller.clientAddresses);
 router.get('/excel-template', controller.excelTemplate);
+
+// the global search and the party summary cover Import and Export: each answer holds only the types the user may open
+const opensJobs = (req, res, next) =>
+  openRecordTypes(req.user).length ? next() : next(new ForbiddenError('You do not have access to this page'));
+// expense / bill figures: Admin / Director, Billing, Accounts or Bill approval (operation.access.js canSeeMoney)
+const seesMoney = (req, res, next) =>
+  canSeeMoney(req.user) ? next() : next(new ForbiddenError('You do not have access to expense and bill figures'));
+router.get('/search', opensJobs, validate({ query: searchQuery }), controller.searchJobs);
+router.get('/party-summary', opensJobs, validate({ query: partyQuery }), controller.partySummary);
 
 // old Miscellaneous > Expense Open-Close (ADMIN / DIRECTOR + page key expense-bulk-close)
 const canBulkClose = requirePage(PAGES.expenseBulkClose);
@@ -63,6 +79,19 @@ router.post(
 );
 router.post(`${list}/manual/excel`, forList, upload.single('file'), controller.addFromExcel);
 
+router.post(
+  `${list}/money`,
+  requireRecordTypePage,
+  seesMoney,
+  validate({ params: recordTypeParams, body: moneyBody }),
+  controller.listMoney,
+);
+const forBulk = (body) => [requireRecordTypePage, validate({ params: recordTypeParams, body })];
+router.post(`${list}/bulk/docs-zip`, forBulk(docsZipBody), controller.bulkDocsZip);
+router.post(`${list}/bulk/challan`, forBulk(challanBody), controller.bulkChallan);
+router.post(`${list}/bulk/labels`, forBulk(labelsBody), controller.bulkLabels);
+
+router.get(`${row}/summary`, forRow, controller.jobSummary);
 router.delete(row, forRow, controller.deleteShipment);
 router.get(
   `${row}/documents/:kind`,

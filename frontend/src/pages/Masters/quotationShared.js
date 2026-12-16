@@ -58,3 +58,20 @@ export function addYears(ymd, years) {
   date.setFullYear(date.getFullYear() + years)
   return toYmd(date)
 }
+
+export const EXPIRING_DAYS = 15
+export const RENEW_WITHIN_DAYS = 30
+
+/** Whole days from today to ymd (negative = past). */
+export function daysUntil(ymd) {
+  const date = toDate(ymd)
+  const now = toDate(toYmd(new Date()))
+  return date ? Math.round((date - now) / 86400000) : null
+}
+
+/** Days between two 'YYYY-MM-DD' dates. */
+export function daysBetween(fromYmd, toYmdValue) {
+  const from = toDate(fromYmd)
+  const to = toDate(toYmdValue)
+  return from && to ? Math.round((to - from) / 86400000) : 0
+}

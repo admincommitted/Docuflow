@@ -1,17 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Eraser, FileSpreadsheet, Flag, ListFilter, LoaderCircle, RefreshCw, Search, TriangleAlert } from 'lucide-react'
+import { Eraser, FileSpreadsheet, Flag, ListFilter, LoaderCircle, RefreshCw, Search } from 'lucide-react'
 import {
   Badge,
   Button,
   DataTable,
   DateInput,
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   FormField,
   Hint,
   IconButton,
@@ -477,47 +470,5 @@ export function ByOnCell({ by, on }) {
       <span>{by || '-'}</span>
       <span className="tw:text-[11px] tw:text-muted-foreground">{dmy(on)}</span>
     </span>
-  )
-}
-
-/** A small yes / no popup. warning shows in an amber box above the buttons. */
-export function ConfirmDialog({
-  open,
-  title,
-  description,
-  warning,
-  confirmLabel,
-  confirmIcon: Icon,
-  busy,
-  onConfirm,
-  onClose,
-}) {
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
-      <DialogContent className="tw:sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <DialogBody>
-          {warning ? (
-            <p className="tw:m-0 tw:flex tw:items-start tw:gap-2 tw:rounded-md tw:border tw:border-warning/30 tw:bg-warning/10 tw:p-2 tw:text-[12px] tw:text-warning">
-              <TriangleAlert className="tw:mt-px tw:size-4 tw:shrink-0" />
-              {warning}
-            </p>
-          ) : (
-            <p className="tw:m-0 tw:text-[12px] tw:text-muted-foreground">Are you sure?</p>
-          )}
-        </DialogBody>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button variant={warning ? 'danger' : 'default'} onClick={onConfirm} disabled={busy}>
-            {busy ? <LoaderCircle className="tw:animate-spin" /> : Icon && <Icon />} {confirmLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }

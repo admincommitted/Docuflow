@@ -157,6 +157,18 @@ function priceLine(line, shipment, paidLines) {
   }
 }
 
+/** A quotationMasterCharge row (+ the card's slab rows) as billing reads it. */
+function billingLine(row, slabRows) {
+  const base = fromChargeRow(
+    row,
+    slabRows
+      .filter((slab) => slab.quotationMasterChargeId === row.id)
+      .map((slab) => ({ unitFrom: slab.unitFrom, unitTo: slab.unitTo, amount: slab.amount })),
+  );
+  // "at actual" wins over min / max flags left on the line (old Block 2 tested it first)
+  return row.isThisActualCharge && !row.isSlab ? { ...base, basis: 'actual', max: null } : base;
+}
+
 /** The newest Email_Configuration row of a job, with what the rate card match and the proforma need. */
 async function shipmentOf(beNo, beDate) {
   const [row] = await execObjects(sql`
@@ -280,14 +292,7 @@ export async function quotationForJob(beNo, beDate) {
     );
   const lines = [];
   for (const row of quoteRows) {
-    const base = fromChargeRow(
-      row,
-      slabRows
-        .filter((slab) => slab.quotationMasterChargeId === row.id)
-        .map((slab) => ({ unitFrom: slab.unitFrom, unitTo: slab.unitTo, amount: slab.amount })),
-    );
-    // "at actual" wins over min / max flags left on the line (old Block 2 tested it first)
-    const line = row.isThisActualCharge && !row.isSlab ? { ...base, basis: 'actual', max: null } : base;
+    const line = billingLine(row, slabRows);
     const paidLines = paidFor(row);
     paidLines.forEach((paidLine) => covered.add(paidLine.Id));
     if (!line.mandatory && !paidLines.length) continue;
@@ -344,5 +349,78 @@ export async function quotationForJob(beNo, beDate) {
     reason,
     facts,
     lines,
+  };
+}
+
+// ---------- Estimate (Quotation popup): the card's lines priced for typed-in values, the same way as billing ----------
+export const ESTIMATE_FIELDS = {
+  chargeableWeight: 'chargableWT',
+  grossWeight: 'WT',
+  packages: 'PKG',
+  items: 'nosOfItem',
+  assessableValue: 'TOT_ASS_Val',
+  duty: 'Total_Duty',
+};
+const FIELD_OF_COLUMN = Object.fromEntries(Object.entries(ESTIMATE_FIELDS).map(([field, column]) => [column, field]));
+
+const VALUE_NAME = { perUnit: (line) => line.unit, percent: (line) => line.percentOf, slab: (line) => line.slab.on };
+
+/** The card's charge and slab rows, read as billing reads them. */
+export async function cardRowsFor(quotationId) {
+  const [rows, slabRows] = await Promise.all([
+    execObjects(sql`SELECT * FROM quotationMasterCharge WHERE quotationMasterId = ${quotationId} ORDER BY id`),
+    execObjects(sql`
+      SELECT quotationMasterChargeId, unitFrom, unitTo, amount FROM quotationMasterChargeSlab
+      WHERE quotationMasterId = ${quotationId}`),
+  ]);
+  return { rows, slabRows };
+}
+
+/**
+ * Prices every line of a card for typed-in values (no job, so "at actual" lines stay out at 0).
+ * mode 'mandatory': the "Always" lines plus the line ids in include; 'all': every line.
+ * Returns { inputs: the value fields the lines use, lines, totals }, rounded as billing rounds.
+ */
+export function estimateCard({ rows, slabRows }, { values = {}, mode = 'mandatory', include = [] } = {}) {
+  const shipment = Object.fromEntries(
+    Object.entries(ESTIMATE_FIELDS).map(([field, column]) => [column, numberOf(values[field])]),
+  );
+  const extra = new Set(include);
+  const used = new Set();
+  const lines = rows.map((row) => {
+    const line = billingLine(row, slabRows);
+    const column = columnOf(VALUE_NAME[line.basis]?.(line));
+    if (column) used.add(FIELD_OF_COLUMN[column]);
+    const actual = line.basis === 'actual';
+    const priced = actual ? { amount: 0, calc: 'At actual' } : priceLine(line, shipment, []);
+    const limit = /; (minimum|maximum) /.exec(priced.calc)?.[1];
+    const taxed = withTax({ amount: priced.amount, gst: line.gst });
+    return {
+      id: row.id,
+      chargeName: row.chargeName,
+      mandatory: line.mandatory,
+      included: line.mandatory || mode === 'all' || extra.has(row.id),
+      rule: ruleText(line),
+      calc: priced.calc,
+      amount: taxed.amount,
+      gstPct: taxed.gst,
+      gstAmount: taxed.gstAmount,
+      total: taxed.total,
+      note: actual
+        ? 'At actual – not included'
+        : limit === 'minimum'
+          ? 'Min applied'
+          : limit === 'maximum'
+            ? 'Max applied'
+            : null,
+    };
+  });
+  const counted = lines.filter((line) => line.included);
+  const subTotal = round2(counted.reduce((sum, line) => sum + line.amount, 0));
+  const gst = round2(counted.reduce((sum, line) => sum + line.gstAmount, 0));
+  return {
+    inputs: Object.keys(ESTIMATE_FIELDS).filter((field) => used.has(field)),
+    lines,
+    totals: { subTotal, gst, grandTotal: round2(subTotal + gst) },
   };
 }

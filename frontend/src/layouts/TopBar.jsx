@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { Building2, LogOut, Menu, Moon, Settings, ShieldCheck, Sun } from 'lucide-react'
+import { Building2, LogOut, Menu, Moon, Search, Settings, ShieldCheck, Sun } from 'lucide-react'
 import {
   Button,
   DropdownMenu,
@@ -12,6 +12,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useAppearanceStore, useAuthStore } from '@/store'
 import { useUiStore } from '@/store/uiStore'
+import { PAGES } from '@/routes/pages'
 
 const THEME_MODES = [
   { value: 'light', label: 'Light', icon: Sun },
@@ -138,12 +139,19 @@ export function ThemeToggle({ side = 'right' }) {
  */
 export default function TopBar() {
   const setMobileMenuOpen = useUiStore((state) => state.setMobileMenuOpen)
+  const setJobSearchOpen = useUiStore((state) => state.setJobSearchOpen)
+  const canSearchJobs = useAuthStore((state) =>
+    state.pages.some((page) => page === PAGES.importOperation || page === PAGES.exportOperation),
+  )
   return (
     <header className="tw:flex tw:h-10 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:border-border tw:bg-card tw:px-2 tw:lg:hidden">
       <IconButton icon={Menu} label="Open menu" onClick={() => setMobileMenuOpen(true)} />
       <span className="tw:text-[14px] tw:font-bold tw:text-foreground">
         Docu<span className="tw:text-primary">flow</span>
       </span>
+      {canSearchJobs && (
+        <IconButton icon={Search} label="Search jobs" className="tw:ml-auto" onClick={() => setJobSearchOpen(true)} />
+      )}
     </header>
   )
 }

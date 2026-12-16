@@ -39,7 +39,17 @@ import { PAGES } from '@/routes/pages'
 import { useAuthStore } from '@/store'
 import axiosInstance, { clearApiCache, errorMessage } from '@/utils/axiosInstance'
 import { blobErrorMessage, openBlobInNewTab } from '@/utils/fileDownload'
-import { ActiveToggle, AUDIT_COLUMNS, MasterShell, MasterTable, STATUS_COLUMN, useMasterList } from './shared'
+import {
+  ActiveToggle,
+  AUDIT_COLUMNS,
+  AUDIT_COMPACT_COLUMNS,
+  DuplicateNote,
+  MasterShell,
+  MasterTable,
+  STATUS_COLUMN,
+  useDuplicateHint,
+  useMasterList,
+} from './shared'
 
 // Agent (old /Client/ClientMaster + ClientReport): the agent, its aliases, addresses and KYC files, each in a popup.
 
@@ -163,6 +173,7 @@ function AgentForm({ agent, agents, onClose, onSaved }) {
   const [form, setForm] = useState(EMPTY_AGENT)
   const [loading, setLoading] = useState(Boolean(agent))
   const [saving, setSaving] = useState('')
+  const nameTwin = useDuplicateHint(agents, form.name, { exceptId: agent?.id, label: 'agent' })
 
   useEffect(() => {
     if (!agent) return
@@ -249,6 +260,7 @@ function AgentForm({ agent, agents, onClose, onSaved }) {
         <div className={GRID}>
           <FormField label="Trade name *" className="tw:sm:col-span-2">
             <Input value={form.name} onChange={setUpper('name')} maxLength={200} required autoFocus />
+            <DuplicateNote text={nameTwin} />
           </FormField>
           <FormField label="Agent type *" className="tw:sm:col-span-2">
             <Segmented options={AGENT_TYPES} value={form.type} onValueChange={(value) => setValue('type', value)} />
@@ -649,6 +661,7 @@ function AgentMasterTab({ rows, reload }) {
       header: 'Addresses',
       cell: (row) => <Badge variant={row.addressCount ? 'info' : 'neutral'}>{row.addressCount}</Badge>,
     },
+    ...AUDIT_COMPACT_COLUMNS,
     STATUS_COLUMN,
     {
       key: 'actions',
@@ -690,6 +703,7 @@ function AgentMasterTab({ rows, reload }) {
         columns={columns}
         searchKeys={['name', 'type', 'mobile', 'pan', 'gstNo', 'parentName']}
         placeholder="Search name, mobile, PAN, GST"
+        bulkActive={{ url: URL, label: 'agents', onChanged: reload }}
         tools={
           <Button variant="default" onClick={() => setPopup({ kind: 'agent', agent: null })}>
             <Plus /> Add agent

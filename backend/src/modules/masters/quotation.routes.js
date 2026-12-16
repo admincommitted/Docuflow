@@ -4,9 +4,9 @@ import { requirePage } from '../../middlewares/auth.middleware.js';
 import { validate } from '../../middlewares/validate.middleware.js';
 import { PAGES } from '../auth/permissions.js';
 import * as service from './quotation.service.js';
-import { rateCardHtml } from './quotation.print.js';
+import { estimateHtml, rateCardHtml } from './quotation.print.js';
 import { activeBody, idParams } from './masters.validation.js';
-import { quotationBody, quotationListQuery } from './quotation.validation.js';
+import { estimateBody, quotationBody, quotationListQuery, renewBody } from './quotation.validation.js';
 
 /** /api/masters/quotations - client rate cards (old Quotation Master + Quotation View) */
 const router = Router();
@@ -25,6 +25,16 @@ router.get('/:id', canView, validate({ params: idParams }), async (req, res) => 
 router.get('/:id/print', canView, validate({ params: idParams }), async (req, res) => {
   const card = await service.quotationDetails(req.valid.params.id);
   res.type('text/html').send(rateCardHtml(card));
+});
+router.post('/:id/estimate', canView, validate({ params: idParams, body: estimateBody }), async (req, res) => {
+  ApiResponse.success(res, await service.estimateQuotation(req.valid.params.id, req.valid.body));
+});
+router.post('/:id/estimate/print', canView, validate({ params: idParams, body: estimateBody }), async (req, res) => {
+  res.type('text/html').send(estimateHtml(await service.estimateForPrint(req.valid.params.id, req.valid.body)));
+});
+router.post('/:id/renew', canEdit, validate({ params: idParams, body: renewBody }), async (req, res) => {
+  const newId = await service.renewQuotation(req.valid.params.id, req.valid.body, req.user.name);
+  ApiResponse.created(res, { id: newId }, `Quotation #${req.valid.params.id} renewed as #${newId}`);
 });
 router.post('/', canEdit, validate({ body: quotationBody }), async (req, res) => {
   const id = await service.createQuotation(req.valid.body, req.user.name);

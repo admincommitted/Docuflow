@@ -2,6 +2,7 @@ import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { db } from '../../config/database.js';
 import { cargoType, charges, statusSegment } from '../../db/schema/index.js';
 import { ConflictError, NotFoundError } from '../../core/http/index.js';
+import { stamp } from './common.js';
 
 // Masters behind the Expense Filling and Daily Status screens (old ChargesMaster, CargoType, StatusSegmentMaster).
 // The old app wrote these tables with Entity Framework (no stored procedures), so plain drizzle queries here.
@@ -17,10 +18,17 @@ const chargeColumns = {
   approveByDirector: charges.approveByDirector,
   directToBill: charges.willDirectSndFrmExpToBill,
   active: charges.status,
+  createdBy: charges.createdBy,
+  created: charges.createdDateTime,
   updatedBy: charges.updatedBy,
+  updated: charges.updatedDateTime,
 };
 
-export const listCharges = () => db.select(chargeColumns).from(charges).orderBy(asc(charges.chargeName));
+// datetime columns as 'yyyy-mm-dd hh:mm', as the other masters send them
+const withStamps = (rows) => rows.map((row) => ({ ...row, created: stamp(row.created), updated: stamp(row.updated) }));
+
+export const listCharges = async () =>
+  withStamps(await db.select(chargeColumns).from(charges).orderBy(asc(charges.chargeName)));
 
 async function assertChargeUnique({ name, subName, subHead }, exceptId) {
   const [twin] = await db
@@ -68,10 +76,14 @@ const cargoColumns = {
   id: cargoType.id,
   name: cargoType.cargoTypeName,
   active: cargoType.status,
+  createdBy: cargoType.createdBy,
+  created: cargoType.created,
   updatedBy: cargoType.updatedBy,
+  updated: cargoType.updated,
 };
 
-export const listCargoTypes = () => db.select(cargoColumns).from(cargoType).orderBy(asc(cargoType.cargoTypeName));
+export const listCargoTypes = async () =>
+  withStamps(await db.select(cargoColumns).from(cargoType).orderBy(asc(cargoType.cargoTypeName)));
 
 async function assertCargoUnique(name, exceptId) {
   const [twin] = await db
@@ -105,14 +117,20 @@ const stepColumns = {
   sectionStep: statusSegment.statusSectionStep,
   section: statusSegment.statusSectionDesc,
   active: statusSegment.status,
+  createdBy: statusSegment.createdBy,
+  created: statusSegment.created,
+  updatedBy: statusSegment.updatedBy,
+  updated: statusSegment.updated,
 };
 
-export const listStatusSteps = (recordType) =>
-  db
-    .select(stepColumns)
-    .from(statusSegment)
-    .where(eq(statusSegment.recordType, recordType))
-    .orderBy(asc(statusSegment.statusStep));
+export const listStatusSteps = async (recordType) =>
+  withStamps(
+    await db
+      .select(stepColumns)
+      .from(statusSegment)
+      .where(eq(statusSegment.recordType, recordType))
+      .orderBy(asc(statusSegment.statusStep)),
+  );
 
 const stepValues = (input) => ({
   recordType: input.recordType,
@@ -123,7 +141,18 @@ const stepValues = (input) => ({
   status: input.active,
 });
 
-async function assertStepUnique({ recordType, step }, exceptId) {
+async function assertStepUnique({ recordType, step, description }, exceptId) {
+  const [sameText] = await db
+    .select({ id: statusSegment.id })
+    .from(statusSegment)
+    .where(
+      and(
+        eq(statusSegment.recordType, recordType),
+        sql`UPPER(LTRIM(RTRIM(${statusSegment.statusDesc}))) = ${description.trim().toUpperCase()}`,
+        exceptId ? ne(statusSegment.id, exceptId) : undefined,
+      ),
+    );
+  if (sameText) throw new ConflictError('This status already exists.');
   const [twin] = await db
     .select({ id: statusSegment.id })
     .from(statusSegment)

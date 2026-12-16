@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
+  AlarmClock,
   Download,
+  FileArchive,
+  FileWarning,
   FilePlus2,
   FileSpreadsheet,
   ListFilter,
@@ -9,12 +12,16 @@ import {
   LockKeyhole,
   RefreshCw,
   RotateCcw,
+  Printer,
   Search,
+  Tags,
+  X,
 } from 'lucide-react'
 import SectionStrip from '@/components/common/SectionStrip'
 import {
   Badge,
   Button,
+  Checkbox,
   DataTable,
   DateInput,
   Hint,
@@ -29,7 +36,7 @@ import {
 } from '@/components/ui'
 import { notify } from '@/components/ui/notify'
 import { daysAgo, today } from '@/utils/dates'
-import { blobErrorMessage, exportCsv, saveBlob } from '@/utils/fileDownload'
+import { blobErrorMessage, exportCsv, openBlobInNewTab, openPrintPage, saveBlob } from '@/utils/fileDownload'
 import { clearApiCache, errorMessage } from '@/utils/axiosInstance'
 import { useApiRefresh } from '@/hooks/useApiRefresh'
 import { fetchExpenseFile } from '@/pages/Expense/expenseApi'
@@ -37,7 +44,23 @@ import { saveJobNav } from '@/pages/Expense/jobNav'
 import { fetchDashboardCounts } from '@/pages/Dashboard/dashboardApi'
 import { useAuthStore } from '@/store'
 import { PAGES } from '@/routes/pages'
-import { defaultExpenseCloseForm, fetchDocument, fetchShipments, prefetchExpenseClosePreview } from './operationApi'
+import { cn } from '@/lib/utils'
+import {
+  defaultExpenseCloseForm,
+  fetchBulkChallan,
+  fetchBulkDocsZip,
+  fetchBulkLabels,
+  fetchDocument,
+  fetchListMoney,
+  fetchShipments,
+  prefetchExpenseClosePreview,
+  prefetchJobSummary,
+} from './operationApi'
+import JobDrawer from './JobDrawer'
+import PartySummary from './PartySummary'
+import { ColumnChooser, SavedViews } from './ListTools'
+import { useColumnPrefs, useSavedViews } from './listPrefs'
+import { DelayBadge, DocsCheckCell, MoneyCell, PartyCell } from './insightCells'
 import ConsoleList from './ConsoleList'
 import ExpenseCloseDialog from './ExpenseCloseDialog'
 import RowDialogs from './RowDialogs'
@@ -69,6 +92,33 @@ function filtersFromView(view) {
   if (view === 'console') return { ...base, mode: 'console' }
   return base
 }
+
+/** A job opened from the global search / party summary (?job=<id>&q=<BE / SB no>): that number searched. */
+const filtersForJob = (beNo) => ({ ...filtersFromView(null), mode: 'param', paramField: 'besb', search: beNo })
+
+// Chips over the list: only the rows that break a delay rule / miss a required document
+const CHIPS = {
+  delayed: { label: 'Delayed', icon: AlarmClock, test: (row) => row.delay, hint: 'Jobs waiting longer than usual' },
+  docsMissing: {
+    label: 'Docs missing',
+    icon: FileWarning,
+    test: (row) => row.missingDocs?.length,
+    hint: 'Jobs without all required documents',
+  },
+}
+
+const MONEY_ROLES = ['ADMIN', 'DIRECTOR']
+const MONEY_PAGES = [PAGES.billing, PAGES.accountPay, PAGES.approvalBill]
+// the server checks the same rule and never sends the figures to anyone else
+const canSeeMoneyOf = (state) =>
+  (state.user?.roles || []).some((role) => MONEY_ROLES.includes(role)) ||
+  state.pages.some((page) => MONEY_PAGES.includes(page))
+
+// how many ticked jobs one call takes (the server's limits)
+const BULK_LIMIT = { docsZip: 50, labels: 50, challan: 100 }
+
+// a click on these inside a row does its own thing and does not open the tracker
+const OWN_CLICK = 'button, a, input, label, [role="checkbox"], [role="menuitem"]'
 
 /** Only what the chosen mode uses goes to the server. */
 function requestParams(filters, hasBoeType) {
@@ -175,10 +225,20 @@ export default function OperationPage({ type }) {
   const hasJobs = pages.includes(type === 'import' ? PAGES.importOperation : PAGES.exportOperation)
   // a user with only the Console tab opens straight on it
   const view = hasJobs ? searchParams.get('view') : 'console'
-  return <OperationList key={`${type}-${view}`} type={type} view={view} hasJobs={hasJobs} />
+  const jobId = hasJobs ? Number(searchParams.get('job')) || null : null
+  const jobNo = searchParams.get('q') || ''
+  return (
+    <OperationList
+      key={`${type}-${view}-${jobId}-${jobNo}`}
+      type={type}
+      view={view}
+      hasJobs={hasJobs}
+      focusJob={jobId && { id: jobId, beNo: jobNo }}
+    />
+  )
 }
 
-function OperationList({ type, view, hasJobs }) {
+function OperationList({ type, view, hasJobs, focusJob }) {
   const hasConsole = useAuthStore((state) => state.pages.includes(PAGES.importConsole))
   const baseConfig = OPERATION_TYPES[type]
   const config = useMemo(
@@ -190,6 +250,7 @@ function OperationList({ type, view, hasJobs }) {
   )
   // ?view=console (back from a console's Filling) always opens the Console tab; a saved tab the user lost is dropped
   const [saved] = useState(() => {
+    if (focusJob?.beNo) return { filters: filtersForJob(focusJob.beNo), page: 1 }
     const kept = view === 'console' ? null : readSavedList(type, view)
     return kept && config.modes.some((mode) => mode.value === kept.filters?.mode) ? kept : null
   })
@@ -211,6 +272,16 @@ function OperationList({ type, view, hasJobs }) {
   const canBulkClose = useAuthStore((state) => state.pages.includes(PAGES.expenseBulkClose))
   const [bulkCloseOpen, setBulkCloseOpen] = useState(false)
   const closeDialog = useCallback(() => setAction(null), [])
+  const navigate = useNavigate()
+  const userId = useAuthStore((state) => state.user?.id)
+  const canSeeMoney = useAuthStore(canSeeMoneyOf)
+  // the job tracker on the right: { recordType, id, row } or null
+  const [drawer, setDrawer] = useState(() => focusJob && { recordType: type, id: focusJob.id, row: null })
+  const [party, setParty] = useState(null)
+  const [chip, setChip] = useState(saved?.chip || '')
+  const [money, setMoney] = useState({})
+  const [bulkBusy, setBulkBusy] = useState('')
+  const savedViews = useSavedViews(userId, type)
 
   const setFilter = (name) => (value) => setFilters((current) => ({ ...current, [name]: value }))
 
@@ -231,6 +302,7 @@ function OperationList({ type, view, hasJobs }) {
         setLoadedFilters(activeFilters)
         setPage(startPage)
         setTicked([])
+        setMoney({})
         if (activeFilters.mode === 'param' && !fresh.total) {
           notify.info('Nothing found', { description: `No shipment matches "${activeFilters.search.trim()}"` })
         }
@@ -257,9 +329,9 @@ function OperationList({ type, view, hasJobs }) {
     if (!loadedFilters) return
     sessionStorage.setItem(
       savedListKey(type),
-      JSON.stringify({ view, filters: loadedFilters, quickFilter, page, pageSize }),
+      JSON.stringify({ view, filters: loadedFilters, quickFilter, chip, page, pageSize }),
     )
-  }, [type, view, loadedFilters, quickFilter, page, pageSize])
+  }, [type, view, loadedFilters, quickFilter, chip, page, pageSize])
 
   const changeMode = (mode) => {
     const next = { ...filters, mode }
@@ -272,13 +344,24 @@ function OperationList({ type, view, hasJobs }) {
     load(filters)
   }
 
+  const chipCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(CHIPS).map(([key, { test }]) => [key, result.shipments.filter((row) => test(row)).length]),
+      ),
+    [result.shipments],
+  )
+
   const shownRows = useMemo(() => {
     const needle = quickFilter.trim().toLowerCase()
-    if (!needle) return result.shipments
-    return result.shipments.filter((row) =>
-      QUICK_FILTER_FIELDS.some((field) => row[field]?.toLowerCase().includes(needle)),
+    const test = CHIPS[chip]?.test
+    if (!needle && !test) return result.shipments
+    return result.shipments.filter(
+      (row) =>
+        (!test || test(row)) &&
+        (!needle || QUICK_FILTER_FIELDS.some((field) => row[field]?.toLowerCase().includes(needle))),
     )
-  }, [result.shipments, quickFilter])
+  }, [result.shipments, quickFilter, chip])
 
   const pageRows = useMemo(() => shownRows.slice((page - 1) * pageSize, page * pageSize), [shownRows, page, pageSize])
 
@@ -330,22 +413,11 @@ function OperationList({ type, view, hasJobs }) {
   }, [])
   const canMakeConsole = recordType === 'import' && hasConsole
 
-  const columns = useMemo(
+  const openParty = useCallback((name) => setParty(name), [])
+
+  // the columns the user may hide / move ("Columns"); S.No, tick and Info stay first
+  const movableColumns = useMemo(
     () => [
-      { key: 'sn', header: 'SN.', align: 'right', cell: (row, index) => (page - 1) * pageSize + index + 1 },
-      {
-        key: 'info',
-        header: 'Info',
-        cell: (row) => (
-          <InfoCell
-            row={row}
-            recordType={recordType}
-            canDelete={canDelete}
-            canMakeConsole={canMakeConsole}
-            onAction={(kind) => (kind === 'makeConsole' ? makeConsole(row) : setAction({ kind, row }))}
-          />
-        ),
-      },
       { key: 'docs', header: 'Docs', align: 'center', cell: (row) => <DocsCell row={row} recordType={recordType} /> },
       {
         key: 'upload',
@@ -364,24 +436,223 @@ function OperationList({ type, view, hasJobs }) {
         cell: (row) => <BoeLinksCell row={row} recordType={recordType} />,
       },
       { key: 'expense', header: 'Expense', cell: (row) => <ExpenseCell row={row} recordType={recordType} /> },
-      ...config.columns,
+      {
+        key: 'checks',
+        header: 'Doc check',
+        excel: (row) => (row.missingDocs?.length ? `Missing: ${row.missingDocs.join(', ')}` : 'Complete'),
+        cell: (row) => <DocsCheckCell row={row} />,
+      },
+      ...(canSeeMoney
+        ? [
+            {
+              key: 'money',
+              header: 'Expense / Bill',
+              hiddenByDefault: true,
+              excel: (row) => {
+                const value = money[row.id]
+                return value ? `${value.expense} / ${value.billed ?? ''} ${value.noBill ? '(no bill)' : ''}`.trim() : ''
+              },
+              cell: (row) => <MoneyCell money={money[row.id]} />,
+            },
+          ]
+        : []),
+      ...config.columns.map((column) => {
+        if (column.key === 'partyName')
+          return { ...column, cell: (row) => <PartyCell name={row.partyName} onOpen={openParty} /> }
+        if (column.key === 'status')
+          return {
+            ...column,
+            excel: (row) => [row.isClosed ? 'Closed' : row.status, row.delay?.text].filter(Boolean).join(' · '),
+            cell: (row) => (
+              <span className="tw:inline-flex tw:items-center tw:gap-1">
+                <DelayBadge delay={row.delay} />
+                {column.cell(row)}
+              </span>
+            ),
+          }
+        return column
+      }),
     ],
-    [config, recordType, canDelete, canMakeConsole, makeConsole, reload, page, pageSize],
+    [config, recordType, reload, canSeeMoney, money, openParty],
   )
+  // only the keys and headers matter to the chooser, not the cells (which change with the money figures)
+  const columnSignature = movableColumns.map((column) => `${column.key}:${column.header}`).join('|')
+  const columnMeta = useMemo(
+    () =>
+      columnSignature.split('|').map((item) => {
+        const [key, label] = item.split(/:(.*)/)
+        return { key, label, hiddenByDefault: key === 'money' }
+      }),
+    [columnSignature],
+  )
+  const columnPrefs = useColumnPrefs(userId, type, columnMeta)
+  const visibleColumns = useMemo(() => {
+    const byKey = new Map(movableColumns.map((column) => [column.key, column]))
+    return columnPrefs.visibleKeys.map((key) => byKey.get(key)).filter(Boolean)
+  }, [movableColumns, columnPrefs.visibleKeys])
+  const showsMoney = canSeeMoney && columnPrefs.visibleKeys.includes('money')
 
-  const selection = {
-    keys: ticked,
-    onToggle: (key) =>
-      setTicked((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key])),
-    onToggleAll: () =>
-      setTicked((current) => (current.length === pageRows.length ? [] : pageRows.map((row) => row.id))),
+  // expense / bill only for the rows on screen, only while that column shows (never slows the list itself)
+  useEffect(() => {
+    if (!showsMoney) return undefined
+    const ids = pageRows.map((row) => row.id).filter((id) => !(id in money))
+    if (!ids.length) return undefined
+    let live = true
+    const load = async () => {
+      try {
+        const figures = await fetchListMoney(recordType, ids)
+        if (live)
+          setMoney((current) => ({ ...current, ...Object.fromEntries(ids.map((id) => [id, figures[id] ?? null])) }))
+      } catch (error) {
+        if (live) {
+          setMoney((current) => ({ ...current, ...Object.fromEntries(ids.map((id) => [id, null])) }))
+          notify.error('Expense and bill figures not loaded', { description: errorMessage(error) })
+        }
+      }
+    }
+    load()
+    return () => {
+      live = false
+    }
+  }, [showsMoney, pageRows, money, recordType])
+
+  const pageIds = pageRows.map((row) => row.id)
+  const tickedOnPage = pageIds.filter((id) => ticked.includes(id)).length
+  const toggleTick = (id) =>
+    setTicked((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]))
+  const togglePage = () =>
+    setTicked((current) =>
+      tickedOnPage === pageIds.length
+        ? current.filter((id) => !pageIds.includes(id))
+        : [...new Set([...current, ...pageIds])],
+    )
+
+  const columns = [
+    { key: 'sn', header: 'SN.', align: 'right', cell: (row, index) => (page - 1) * pageSize + index + 1 },
+    {
+      key: 'tick',
+      header: (
+        <Checkbox
+          aria-label="Tick all rows of this page"
+          checked={tickedOnPage === 0 ? false : tickedOnPage === pageIds.length ? true : 'indeterminate'}
+          onCheckedChange={togglePage}
+          disabled={!pageIds.length}
+          className="tw:border-primary/50"
+        />
+      ),
+      className: 'tw:w-[30px]',
+      cell: (row) => (
+        <Checkbox
+          aria-label={`Tick ${config.numberLabel} ${row.beNo || row.id}`}
+          checked={ticked.includes(row.id)}
+          onCheckedChange={() => toggleTick(row.id)}
+        />
+      ),
+    },
+    {
+      key: 'info',
+      header: 'Action',
+      cell: (row) => (
+        <InfoCell
+          row={row}
+          recordType={recordType}
+          canDelete={canDelete}
+          canMakeConsole={canMakeConsole}
+          onAction={(kind) => (kind === 'makeConsole' ? makeConsole(row) : setAction({ kind, row }))}
+        />
+      ),
+    },
+    ...visibleColumns,
+  ]
+
+  // ---- job tracker: a row click opens it, ↑ / ↓ step through the filtered rows (and pages) ----
+  const openRow = (row, index, event) => {
+    if (event?.target.closest?.(OWN_CLICK)) return
+    setDrawer({ recordType, id: row.id, row })
+  }
+  const drawerIndex = drawer ? shownRows.findIndex((row) => row.id === drawer.id) : -1
+  const canStep = useCallback(
+    (delta) => drawerIndex >= 0 && drawerIndex + delta >= 0 && drawerIndex + delta < shownRows.length,
+    [drawerIndex, shownRows.length],
+  )
+  const step = useCallback(
+    (delta) => {
+      if (!canStep(delta)) return
+      const next = shownRows[drawerIndex + delta]
+      prefetchJobSummary(recordType, next.id)
+      setDrawer({ recordType, id: next.id, row: next })
+      setPage(Math.floor((drawerIndex + delta) / pageSize) + 1)
+    },
+    [canStep, shownRows, drawerIndex, recordType, pageSize],
+  )
+  const closeDrawer = useCallback(() => setDrawer(null), [])
+  // the job of ?job= (or one opened from the party summary) takes its row from the list once it is there
+  const drawerTarget = drawer && {
+    ...drawer,
+    row: drawer.row || result.shipments.find((item) => item.id === drawer.id) || null,
+  }
+  const openJob = (job) => {
+    setParty(null)
+    if (job.recordType === recordType) {
+      const row = result.shipments.find((item) => item.id === job.id) || null
+      setDrawer({ recordType, id: job.id, row })
+    } else navigate(`/${job.recordType}-operation?job=${job.id}&q=${encodeURIComponent(job.beNo || '')}`)
   }
 
+  // ---- ticked rows ----
+  const tickedRows = result.shipments.filter((row) => ticked.includes(row.id))
+  const runBulk = async (kind, work) => {
+    setBulkBusy(kind)
+    try {
+      await work()
+    } finally {
+      setBulkBusy('')
+    }
+  }
+  const bulkDocsZip = () =>
+    runBulk('docsZip', async () => {
+      try {
+        const { blob, fileName, jobs } = await fetchBulkDocsZip(recordType, ticked)
+        saveBlob(blob, fileName)
+        notify.success('Download started', { description: `${fileName} · ${jobs} job folder(s)` })
+      } catch (error) {
+        notify.error('Documents not downloaded', { description: await blobErrorMessage(error) })
+      }
+    })
+  const bulkChallan = () =>
+    runBulk('challan', async () => {
+      try {
+        await openPrintPage(() => fetchBulkChallan(recordType, ticked))
+      } catch (error) {
+        notify.error('Challans not opened', { description: await blobErrorMessage(error) })
+      }
+    })
+  const bulkLabels = () =>
+    runBulk('labels', async () => {
+      try {
+        const { blob, printed, skipped } = await fetchBulkLabels(recordType, ticked)
+        await openBlobInNewTab(async () => blob, `Labels_${printed}_jobs.pdf`)
+        if (skipped.length)
+          notify.warning(`Labels for ${printed} job(s)`, {
+            description: `Skipped (no valid MAWB): ${skipped.join(', ')}`,
+          })
+      } catch (error) {
+        notify.error('Labels not made', { description: await blobErrorMessage(error) })
+      }
+    })
+  const bulkHint = (limit, what) =>
+    !ticked.length
+      ? `Tick rows to ${what}`
+      : ticked.length > limit
+        ? `At most ${limit} jobs at a time: untick ${ticked.length - limit} row(s)`
+        : bulkBusy
+          ? 'Please wait for the current download'
+          : ''
+
   const downloadTicked = async () => {
-    const rows = result.shipments.filter((row) => ticked.includes(row.id))
     setDownloading(true)
     let saved = 0
-    for (const row of rows) {
+    for (const row of tickedRows) {
       const kind = BEST_DOCUMENT.find((item) => row.documents.includes(item))
       if (!kind) continue
       try {
@@ -392,22 +663,34 @@ function OperationList({ type, view, hasJobs }) {
       }
     }
     setDownloading(false)
-    if (saved) notify.success(`${saved} file(s) downloaded`, { description: `${rows.length - saved} skipped` })
+    if (saved) notify.success(`${saved} file(s) downloaded`, { description: `${tickedRows.length - saved} skipped` })
     else
       notify.warning('Nothing downloaded', {
         description: 'The ticked rows have no BOE / gatepass file',
       })
   }
 
+  // Excel: the ticked rows (else every filtered row), with the columns shown on screen
   const downloadExcel = () =>
     exportCsv(
       `${config.fileName}-${today()}.csv`,
-      config.columns.map((column) => ({
-        header: column.header,
-        value: (row) => row[column.key],
-      })),
-      shownRows,
+      visibleColumns
+        .filter((column) => column.excel || config.columns.some((item) => item.key === column.key))
+        .map((column) => ({
+          header: column.header,
+          value: column.excel || ((row) => row[column.key]),
+        })),
+      tickedRows.length ? tickedRows : shownRows,
     )
+
+  const applyView = (saved) => {
+    setFilters(saved.filters)
+    setQuickFilter(saved.quickFilter || '')
+    setChip(saved.chip || '')
+    if (saved.columns) columnPrefs.setPrefs(saved.columns)
+    load(saved.filters)
+  }
+  const saveView = (name) => savedViews.save({ name, filters, quickFilter, chip, columns: columnPrefs.prefs })
 
   const usesDates = ['date', 'gatepass', 'released'].includes(filters.mode)
   const modeLabel = config.modes.find((mode) => mode.value === filters.mode)?.listTitle
@@ -576,9 +859,25 @@ function OperationList({ type, view, hasJobs }) {
               load(fresh)
             }}
           />
-          <Button type="button" variant="success" onClick={downloadExcel} disabled={!shownRows.length}>
-            <FileSpreadsheet /> Excel
-          </Button>
+          <Hint
+            text={
+              ticked.length
+                ? `The ${ticked.length} ticked row(s), with the columns on screen`
+                : 'Every filtered row, with the columns on screen (tick rows for only those)'
+            }
+          >
+            <span className="tw:inline-flex">
+              <Button
+                type="button"
+                variant="success"
+                onClick={downloadExcel}
+                disabled={!shownRows.length}
+                disabledHint="No rows to export: change the filters"
+              >
+                <FileSpreadsheet /> Excel{ticked.length > 0 && ` (${ticked.length})`}
+              </Button>
+            </span>
+          </Hint>
         </div>
       </form>
 
@@ -603,6 +902,71 @@ function OperationList({ type, view, hasJobs }) {
               <Badge variant="warning">5000+</Badge>
             </Hint>
           )}
+          {Object.entries(CHIPS).map(([key, { label, icon: Icon, hint }]) => (
+            <Hint key={key} text={chip === key ? 'Show every row again' : hint}>
+              <button
+                type="button"
+                aria-pressed={chip === key}
+                onClick={() => {
+                  setChip((current) => (current === key ? '' : key))
+                  setPage(1)
+                }}
+                className={cn(
+                  'tw:inline-flex tw:h-6 tw:cursor-pointer tw:items-center tw:gap-1 tw:rounded-full tw:border tw:px-2 tw:text-[11.5px] tw:font-medium tw:transition-colors',
+                  key === 'delayed'
+                    ? 'tw:border-red-500/40 tw:text-red-700 tw:dark:text-red-400'
+                    : 'tw:border-amber-500/40 tw:text-amber-700 tw:dark:text-amber-300',
+                  chip === key
+                    ? key === 'delayed'
+                      ? 'tw:bg-red-500/15'
+                      : 'tw:bg-amber-500/15'
+                    : 'tw:bg-transparent tw:hover:bg-muted',
+                )}
+              >
+                <Icon className="tw:size-3" /> {label} ({chipCounts[key].toLocaleString('en-IN')})
+                {chip === key && <X className="tw:size-3" />}
+              </button>
+            </Hint>
+          ))}
+
+          {ticked.length > 0 && (
+            <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1 tw:rounded-md tw:border tw:border-primary/30 tw:bg-primary/5 tw:px-1.5 tw:py-0.5">
+              <span className="tw:text-[12px] tw:font-semibold">{ticked.length} ticked</span>
+              <Button
+                size="sm"
+                onClick={bulkDocsZip}
+                disabled={Boolean(bulkHint(BULK_LIMIT.docsZip, 'download their documents'))}
+                disabledHint={bulkHint(BULK_LIMIT.docsZip, 'download their documents')}
+              >
+                {bulkBusy === 'docsZip' ? <LoaderCircle className="tw:animate-spin" /> : <FileArchive />} Docs zip (
+                {ticked.length})
+              </Button>
+              <Button
+                size="sm"
+                onClick={bulkLabels}
+                disabled={Boolean(bulkHint(BULK_LIMIT.labels, 'print their airport labels'))}
+                disabledHint={bulkHint(BULK_LIMIT.labels, 'print their airport labels')}
+              >
+                {bulkBusy === 'labels' ? <LoaderCircle className="tw:animate-spin" /> : <Tags />} Labels (
+                {ticked.length})
+              </Button>
+              <Button
+                size="sm"
+                onClick={bulkChallan}
+                disabled={Boolean(bulkHint(BULK_LIMIT.challan, 'print their delivery challans'))}
+                disabledHint={bulkHint(BULK_LIMIT.challan, 'print their delivery challans')}
+              >
+                {bulkBusy === 'challan' ? <LoaderCircle className="tw:animate-spin" /> : <Printer />} Challan (
+                {ticked.length})
+              </Button>
+              <IconButton icon={X} label="Untick all" size="icon-sm" onClick={() => setTicked([])} />
+            </div>
+          )}
+
+          <div className="tw:ml-auto tw:flex tw:items-center tw:gap-1">
+            <SavedViews views={savedViews.views} onSave={saveView} onApply={applyView} onRemove={savedViews.remove} />
+            <ColumnChooser prefs={columnPrefs} />
+          </div>
         </div>
 
         <div className="tw:min-h-0 tw:flex-1 tw:overflow-hidden">
@@ -612,7 +976,9 @@ function OperationList({ type, view, hasJobs }) {
             <DataTable
               columns={columns}
               rows={pageRows}
-              selection={selection}
+              selectedKey={drawer?.id}
+              onRowClick={openRow}
+              onRowHover={(row) => prefetchJobSummary(recordType, row.id)}
               rowClassName={rowTone}
               emptyText="No shipments for these filters"
               className="tw:whitespace-nowrap"
@@ -635,6 +1001,16 @@ function OperationList({ type, view, hasJobs }) {
           />
         </div>
       </div>
+      <JobDrawer
+        target={drawerTarget}
+        numberLabel={config.numberLabel}
+        onClose={closeDrawer}
+        onAction={(kind, row) => setAction({ kind, row })}
+        onStep={step}
+        canStep={canStep}
+        onParty={openParty}
+      />
+      <PartySummary name={party} onClose={() => setParty(null)} onOpenJob={openJob} />
       <RowDialogs
         action={action}
         recordType={recordType}

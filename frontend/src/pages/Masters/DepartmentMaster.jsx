@@ -5,17 +5,34 @@ import { notify } from '@/components/ui/notify'
 import { PAGES } from '@/routes/pages'
 import { useAuthStore } from '@/store'
 import axiosInstance, { errorMessage } from '@/utils/axiosInstance'
-import { ActiveToggle, AUDIT_COLUMNS, MasterShell, MasterTable, STATUS_COLUMN, useMasterList } from './shared'
+import {
+  ActiveToggle,
+  AUDIT_COLUMNS,
+  AUDIT_COMPACT_COLUMNS,
+  DuplicateNote,
+  MasterShell,
+  MasterTable,
+  STATUS_COLUMN,
+  useDuplicateHint,
+  useMasterList,
+} from './shared'
 
 // Department (old /Department/DepartmentMaster + DepartmentReport): name + branch, the form sits above the table.
 
 const URL = '/masters/departments'
+const sameBranch = (left, right) => (left || '').trim().toUpperCase() === (right || '').trim().toUpperCase()
 
-function DepartmentForm({ editing, branches, onDone }) {
+function DepartmentForm({ editing, rows, branches, onDone }) {
   const [form, setForm] = useState(() =>
     editing ? { name: editing.name, branchName: editing.branchName || '' } : { name: '', branchName: '' },
   )
   const [saving, setSaving] = useState(false)
+  const twin = useDuplicateHint(rows, form.name, {
+    exceptId: editing?.id,
+    label: 'department',
+    field: 'name in this branch',
+    sameAs: (row) => sameBranch(row.branchName, form.branchName),
+  })
 
   const save = async (event) => {
     event.preventDefault()
@@ -63,6 +80,7 @@ function DepartmentForm({ editing, branches, onDone }) {
         <Eraser /> Clear
       </Button>
       {editing && <span className="tw:text-[12px] tw:text-muted-foreground">Editing {editing.name}</span>}
+      <DuplicateNote text={twin} className="tw:basis-full" />
     </form>
   )
 }
@@ -94,6 +112,7 @@ function DepartmentMasterTab() {
   const columns = [
     { key: 'name', header: 'Department' },
     { key: 'branchName', header: 'Branch' },
+    ...AUDIT_COMPACT_COLUMNS,
     STATUS_COLUMN,
     {
       key: 'actions',
@@ -119,8 +138,14 @@ function DepartmentMasterTab() {
 
   return (
     <>
-      <DepartmentForm key={formKey} editing={editing} branches={branches} onDone={done} />
-      <MasterTable rows={rows} columns={columns} searchKeys={['name', 'branchName']} placeholder="Search department" />
+      <DepartmentForm key={formKey} editing={editing} rows={rows} branches={branches} onDone={done} />
+      <MasterTable
+        rows={rows}
+        columns={columns}
+        searchKeys={['name', 'branchName']}
+        placeholder="Search department"
+        bulkActive={{ url: URL, label: 'departments', onChanged: reload }}
+      />
     </>
   )
 }

@@ -14,6 +14,7 @@ const ExportOperation = lazy(() => import('@/pages/Operation/ExportOperation'))
 const ManifestPage = lazy(() => import('@/pages/Manifest/ManifestPage'))
 const Profile = lazy(() => import('@/pages/Profile/Profile'))
 const Masters = lazy(() => import('@/pages/Masters/Masters'))
+const QuotationMaster = lazy(() => import('@/pages/Masters/QuotationMaster'))
 const Dsr = lazy(() => import('@/pages/Dsr/DsrPage'))
 const WarehousePage = lazy(() => import('@/pages/Warehouse/WarehousePage'))
 const ManualEntry = lazy(() => import('@/pages/Manual/ManualEntry'))
@@ -32,6 +33,11 @@ const PROTECTED = [
   },
   { path: '/manifest', page: PAGES.manifest, element: <ManifestPage /> },
   { path: '/export-operation', page: PAGES.exportOperation, element: <ExportOperation /> },
+  {
+    path: '/quotations',
+    page: [PAGES.masterQuotation, PAGES.masterQuotationReport],
+    element: <QuotationMaster />,
+  },
   { path: '/approvals/:tab?', page: PAGES.approvals, element: <ApprovalsPage /> },
   { path: '/profile', page: PAGES.profile, element: <Profile /> },
 ]

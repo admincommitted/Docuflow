@@ -43,7 +43,7 @@ import { useAuthStore } from '@/store'
 import axiosInstance, { clearApiCache, errorMessage } from '@/utils/axiosInstance'
 import { toDate, today } from '@/utils/dates'
 import { blobErrorMessage, exportCsv, openBlobInNewTab } from '@/utils/fileDownload'
-import { usePagedRows, useMasterList } from './shared'
+import { AUDIT_COMPACT_COLUMNS, csvColumnsOf, useAuditFilter, usePagedRows, useMasterList } from './shared'
 
 // Company Documents (old Documents > Upload): licences and certificates, their file and expiry.
 
@@ -209,8 +209,6 @@ function DocumentForm({ document, onClose, onSaved }) {
 
 const daysLeftText = (row) =>
   row.daysLeft == null ? '' : row.daysLeft < 0 ? `${-row.daysLeft} days ago` : `${row.daysLeft}`
-const updatedText = (row) =>
-  row.updatedBy ? `${row.updatedBy} · ${row.updated}` : row.createdBy ? `${row.createdBy} · ${row.created}` : ''
 
 export default function CompanyDocs() {
   const canEdit = useAuthStore((state) => state.pages.includes(PAGES.masterCompanyDocs))
@@ -223,6 +221,7 @@ export default function CompanyDocs() {
   const [busyId, setBusyId] = useState(null)
 
   const documents = useMemo(() => (rows ? rows.map(withStatus) : null), [rows])
+  const [auditDocuments, auditFilter] = useAuditFilter(documents)
   const typeOptions = useMemo(
     () => [...new Set((documents || []).map((row) => row.type))].sort().map((value) => ({ value, label: value })),
     [documents],
@@ -232,7 +231,7 @@ export default function CompanyDocs() {
 
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    return (documents || []).filter(
+    return (auditDocuments || []).filter(
       (row) =>
         (!type || row.type === type) &&
         (status === 'all' || row.status === status) &&
@@ -243,7 +242,7 @@ export default function CompanyDocs() {
               .includes(needle),
           )),
     )
-  }, [documents, type, status, query])
+  }, [auditDocuments, type, status, query])
   const { pageRows, offset, pager, resetPage } = usePagedRows(shown)
 
   const openFile = async (row) => {
@@ -359,20 +358,10 @@ export default function CompanyDocs() {
       exportValue: (row) => STATUS[row.status].label,
     },
     { key: 'organization', header: 'Organization', maxWidth: 220 },
-    { key: 'updated', header: 'Updated by / at', cell: updatedText, exportValue: updatedText },
+    ...AUDIT_COMPACT_COLUMNS,
   ]
 
-  const download = () =>
-    exportCsv(
-      `company-documents-${today()}.csv`,
-      columns
-        .filter((column) => column.export !== false)
-        .map((column) => ({
-          header: column.header,
-          value: (row) => (column.exportValue ? column.exportValue(row) : row[column.key]),
-        })),
-      shown,
-    )
+  const download = () => exportCsv(`company-documents-${today()}.csv`, csvColumnsOf(columns), shown)
 
   return (
     <div className="tw:flex tw:min-h-0 tw:w-full tw:flex-1 tw:flex-col tw:gap-2">
@@ -436,6 +425,7 @@ export default function CompanyDocs() {
               ))}
             </TabsList>
           </Tabs>
+          {auditFilter}
           <Badge variant="info">{documents ? `${shown.length} of ${documents.length}` : '...'}</Badge>
           <div className="tw:ml-auto tw:flex tw:items-center tw:gap-1">
             <IconButton

@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Boxes, ListOrdered, LoaderCircle, Pencil, Plus, Receipt, Save, Search } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { Boxes, ListOrdered, LoaderCircle, Pencil, Plus, Receipt, Save } from 'lucide-react'
 import SectionStrip from '@/components/common/SectionStrip'
 import {
   Badge,
   Button,
-  DataTable,
   Dialog,
   DialogBody,
   DialogContent,
@@ -15,7 +14,6 @@ import {
   IconButton,
   Input,
   Label,
-  Skeleton,
   Switch,
   Tabs,
   TabsList,
@@ -24,7 +22,7 @@ import {
 import { notify } from '@/components/ui/notify'
 import { cn } from '@/lib/utils'
 import axiosInstance, { errorMessage } from '@/utils/axiosInstance'
-import { usePagedRows } from './shared'
+import { AUDIT_COMPACT_COLUMNS, DuplicateNote, duplicateText, MasterTable, sameText } from './shared'
 
 // Masters used by Expense Filling (charges, cargo types) and the Daily Status popup (status steps).
 // One table + one add / edit popup per master, described by MASTERS below.
@@ -56,7 +54,16 @@ const MASTERS = {
       { key: 'subHead', header: 'Sub head' },
       { key: 'approveByDirector', header: 'Director approval', cell: (row) => yesNo(row.approveByDirector) },
       { key: 'directToBill', header: 'Direct to bill', cell: (row) => yesNo(row.directToBill) },
-      { key: 'active', header: 'Status', cell: activeBadge },
+    ],
+    // the server refuses the same name + sub name + sub head
+    twins: (form) => [
+      {
+        under: 'name',
+        value: form.name,
+        label: 'charge',
+        field: 'name, sub name and sub head',
+        sameAs: (row) => sameText(row.subName, form.subName) && sameText(row.subHead, form.subHead),
+      },
     ],
   },
   cargoTypes: {
@@ -70,11 +77,8 @@ const MASTERS = {
       { name: 'name', label: 'Cargo type *', type: 'text', span: 2 },
       { name: 'active', label: 'Active', type: 'switch' },
     ],
-    columns: [
-      { key: 'name', header: 'Cargo type' },
-      { key: 'updatedBy', header: 'Last changed by' },
-      { key: 'active', header: 'Status', cell: activeBadge },
-    ],
+    columns: [{ key: 'name', header: 'Cargo type' }],
+    twins: (form) => [{ under: 'name', value: form.name, label: 'cargo type' }],
   },
   statusSteps: {
     label: 'Status Master',
@@ -96,14 +100,26 @@ const MASTERS = {
       { key: 'description', header: 'Status text' },
       { key: 'sectionStep', header: 'Section', align: 'right' },
       { key: 'section', header: 'Section name' },
-      { key: 'active', header: 'Status', cell: activeBadge },
+    ],
+    // the list holds one record type (Import / Export), the same scope the server checks
+    twins: (form) => [
+      { under: 'step', key: 'step', value: form.step, label: 'status step', field: 'step no' },
+      { under: 'description', key: 'description', value: form.description, label: 'status', field: 'text' },
     ],
   },
 }
 
-function MasterForm({ master, editing, recordType, onClose, onSaved }) {
+function MasterForm({ master, rows, editing, recordType, onClose, onSaved }) {
   const [form, setForm] = useState(() => ({ ...master.empty, ...(editing || {}) }))
   const [saving, setSaving] = useState(false)
+  const notes = Object.fromEntries(
+    master
+      .twins(form)
+      .map(({ under, value, ...options }) => [
+        under,
+        duplicateText(rows, value, { ...options, exceptId: editing?.id }),
+      ]),
+  )
   const set = (name) => (value) =>
     setForm((current) => ({ ...current, [name]: value?.target ? value.target.value : value }))
 
@@ -144,6 +160,7 @@ function MasterForm({ master, editing, recordType, onClose, onSaved }) {
                   maxLength={field.type === 'text' ? 500 : undefined}
                 />
               )}
+              <DuplicateNote text={notes[field.name]} />
             </div>
           ))}
         </div>
@@ -160,11 +177,10 @@ function MasterForm({ master, editing, recordType, onClose, onSaved }) {
   )
 }
 
-function MasterTable({ masterKey }) {
+function SimpleMasterTable({ masterKey }) {
   const master = MASTERS[masterKey]
   const [recordType, setRecordType] = useState('Import')
   const [rows, setRows] = useState(null)
-  const [query, setQuery] = useState('')
   const [dialog, setDialog] = useState(null) // { editing } | null
 
   const load = useCallback(async () => {
@@ -182,22 +198,10 @@ function MasterTable({ masterKey }) {
     load()
   }, [load])
 
-  const shown = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    if (!needle || !rows) return rows || []
-    return rows.filter((row) =>
-      master.searchIn.some((key) =>
-        String(row[key] ?? '')
-          .toLowerCase()
-          .includes(needle),
-      ),
-    )
-  }, [rows, query, master])
-
-  const { pageRows, offset, pager, resetPage } = usePagedRows(shown)
   const columns = [
-    { key: 'sn', header: 'SN.', align: 'right', cell: (row, index) => offset + index + 1 },
     ...master.columns,
+    ...AUDIT_COMPACT_COLUMNS,
+    { key: 'active', header: 'Status', cell: activeBadge },
     {
       key: 'edit',
       header: 'Action',
@@ -214,50 +218,28 @@ function MasterTable({ masterKey }) {
   ]
 
   return (
-    <div className="tw:flex tw:min-h-[320px] tw:flex-1 tw:flex-col tw:overflow-hidden tw:rounded-lg tw:border tw:border-border tw:bg-card">
-      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:border-border tw:px-2 tw:py-1.5">
-        <div className="tw:w-56 tw:max-w-full">
-          <Input
-            leftIcon={Search}
-            placeholder={`Search ${master.label.toLowerCase()}`}
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value)
-              resetPage()
-            }}
-          />
-        </div>
-        {master.byRecordType && (
-          <Tabs value={recordType} onValueChange={setRecordType}>
-            <TabsList>
-              <TabsTrigger value="Import">Import</TabsTrigger>
-              <TabsTrigger value="Export">Export</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        )}
-        <Badge variant="info">{rows ? `${shown.length} of ${rows.length}` : '...'}</Badge>
-        <Button variant="default" className="tw:ml-auto" onClick={() => setDialog({ editing: null })}>
-          <Plus /> Add
-        </Button>
-      </div>
-      <div className="tw:min-h-0 tw:flex-1 tw:overflow-hidden">
-        {!rows ? (
-          <div className="tw:flex tw:flex-col tw:gap-1.5 tw:p-2">
-            {Array.from({ length: 8 }, (_, index) => (
-              <Skeleton key={index} className="tw:h-6" />
-            ))}
-          </div>
-        ) : (
-          <DataTable
-            columns={columns}
-            rows={pageRows}
-            emptyText="Nothing here yet"
-            className="tw:whitespace-nowrap"
-            containerClassName="tw:h-full"
-          />
-        )}
-      </div>
-      {pager}
+    <>
+      <MasterTable
+        rows={rows}
+        columns={columns}
+        searchKeys={master.searchIn}
+        placeholder={`Search ${master.label.toLowerCase()}`}
+        tools={
+          <>
+            {master.byRecordType && (
+              <Tabs value={recordType} onValueChange={setRecordType}>
+                <TabsList>
+                  <TabsTrigger value="Import">Import</TabsTrigger>
+                  <TabsTrigger value="Export">Export</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            )}
+            <Button variant="default" onClick={() => setDialog({ editing: null })}>
+              <Plus /> Add
+            </Button>
+          </>
+        }
+      />
       <Dialog open={Boolean(dialog)} onOpenChange={(open) => !open && setDialog(null)}>
         {dialog && (
           <DialogContent className="tw:sm:max-w-lg">
@@ -269,6 +251,7 @@ function MasterTable({ masterKey }) {
             </DialogHeader>
             <MasterForm
               master={master}
+              rows={rows}
               editing={dialog.editing}
               recordType={recordType}
               onClose={() => setDialog(null)}
@@ -277,7 +260,7 @@ function MasterTable({ masterKey }) {
           </DialogContent>
         )}
       </Dialog>
-    </div>
+    </>
   )
 }
 
@@ -287,7 +270,7 @@ export default function SimpleMasterPage({ masterKey }) {
   return (
     <div className="tw:flex tw:min-h-0 tw:w-full tw:flex-1 tw:flex-col tw:gap-2">
       <SectionStrip icon={icon} title={label} info={`Masters · ${hint}`} />
-      <MasterTable key={masterKey} masterKey={masterKey} />
+      <SimpleMasterTable key={masterKey} masterKey={masterKey} />
     </div>
   )
 }

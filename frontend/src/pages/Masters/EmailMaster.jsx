@@ -286,6 +286,7 @@ function EmailMasterTab() {
         columns={tableColumns}
         searchKeys={SEARCH_KEYS}
         placeholder="Search agent, type, e-mail"
+        bulkActive={{ url: URL, label: 'notifications', onChanged: reload }}
         tools={
           <>
             <Segmented

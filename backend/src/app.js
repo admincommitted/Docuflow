@@ -7,6 +7,7 @@ import { apiNotFound, errorHandler } from './middlewares/errorHandler.middleware
 import healthRoutes from './modules/system/health/health.routes.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import { createProtectedApiRouter } from './routes.js';
+import { useFrontend } from './config/frontend.js';
 
 const BODY_LIMIT = '20mb';
 
@@ -24,6 +25,8 @@ export function createApp() {
 
   app.use('/api', authenticate, createProtectedApiRouter());
   app.use('/api', apiNotFound);
+  // after the API: the built frontend (frontend/dist), when it exists
+  useFrontend(app);
   app.use(errorHandler);
   return app;
 }

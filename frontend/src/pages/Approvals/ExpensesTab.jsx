@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { CheckCheck } from 'lucide-react'
 import { Badge, Hint, IconButton } from '@/components/ui'
 import { notify } from '@/components/ui/notify'
-import { ConfirmDialog } from '@/pages/Dsr/dsrList'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { errorMessage } from '@/utils/axiosInstance'
 import { approveExpenseLines } from './approvalsApi'
 import {

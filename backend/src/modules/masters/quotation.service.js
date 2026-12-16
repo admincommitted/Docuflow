@@ -10,7 +10,9 @@ import {
   quotationMasterChargeSlab,
 } from '../../db/schema/index.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../core/http/index.js';
+import { EXPIRING_DAYS } from './quotation.validation.js';
 import { execObjects, istNow, stamp } from './common.js';
+import { cardRowsFor, estimateCard } from './quotation.calc.js';
 import { BLOCK_RULES, fromChargeRow, OPEN_SLAB_TO, ruleText, toChargeColumns } from './quotation.rules.js';
 
 // Quotation = the rate card agreed with one client (old Quotation Master + Quotation View, one page now).
@@ -72,8 +74,9 @@ const toHeader = ({ shipmentPort, validFrom, validTo, status, created, updated, 
 });
 
 /** List with the filter card's filters (the table is small: the page pages it itself). */
-export async function listQuotations({ clientId, type, mode, status, validOn, search }) {
+export async function listQuotations({ clientId, type, mode, status, validOn, expiry, search }) {
   const needle = search ? `%${search}%` : null;
+  const today = istNow().slice(0, 10);
   const rows = await headerQuery({
     ...headerColumns,
     lineCount:
@@ -86,7 +89,11 @@ export async function listQuotations({ clientId, type, mode, status, validOn, se
         clientId ? eq(quotationMaster.clientId, clientId) : undefined,
         type ? eq(quotationMaster.shipmentType, type) : undefined,
         mode ? eq(quotationMaster.shipmentMode, mode) : undefined,
-        status === 'active' ? eq(quotationMaster.status, true) : undefined,
+        status === 'active' || expiry === 'expiring' ? eq(quotationMaster.status, true) : undefined,
+        expiry === 'expired' ? sql`${quotationMaster.quotValidUpto} < CAST(${today} AS date)` : undefined,
+        expiry === 'expiring'
+          ? sql`${quotationMaster.quotValidUpto} >= CAST(${today} AS date) AND ${quotationMaster.quotValidUpto} < DATEADD(day, ${EXPIRING_DAYS + 1}, CAST(${today} AS date))`
+          : undefined,
         status === 'inactive' ? or(eq(quotationMaster.status, false), isNull(quotationMaster.status)) : undefined,
         validOn
           ? sql`${quotationMaster.quotCreated} <= CAST(${validOn} AS date) AND ${quotationMaster.quotValidUpto} >= CAST(${validOn} AS date)`
@@ -112,10 +119,48 @@ async function findHeader(id) {
   return toHeader(row);
 }
 
+// The client block of the printed card, read with the header: the client's first active address (contact, phone,
+// e-mail, GSTIN of that address), falling back to the client's own GSTIN / mobile / e-mail.
+const clientBlockColumns = {
+  clientGstNo: clients.gstNo,
+  clientMobile: clients.clientMob,
+  clientEmail: clients.clientEmail,
+  clientLegalName: clients.legalNameOfBussiness,
+  clientAddress: sql`(SELECT TOP 1 a.contact_person AS contactPerson, a.address_line_1 AS line1, a.address_line_2 AS line2,
+      a.city, a.state, a.pincode, a.country, a.mob1 AS mobile, a.email1 AS email, a.addGST AS gstNo
+    FROM clients_address a WHERE a.client_id = [quotationMaster].[clientId] AND ISNULL(a.status, '1') = '1'
+    ORDER BY a.id FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)`,
+};
+
+const clean = (value) => {
+  const trimmed = value == null ? '' : String(value).trim();
+  return trimmed || null;
+};
+
+function toClientBlock({ clientGstNo, clientMobile, clientEmail, clientLegalName, clientAddress }) {
+  let address = {};
+  try {
+    address = clientAddress ? JSON.parse(clientAddress) : {};
+  } catch {
+    address = {};
+  }
+  const place = [address.city, address.state].map(clean).filter(Boolean).join(', ');
+  return {
+    legalName: clean(clientLegalName),
+    address: [address.line1, address.line2, [place, clean(address.pincode)].filter(Boolean).join(' - ')]
+      .map(clean)
+      .filter(Boolean),
+    gstNo: clean(address.gstNo) || clean(clientGstNo),
+    contactPerson: clean(address.contactPerson),
+    phone: clean(address.mobile) || clean(clientMobile),
+    email: clean(address.email) || clean(clientEmail),
+  };
+}
+
 /** Header + every line in the new form's shape, with its rule in words. */
 export async function quotationDetails(id) {
-  const header = await findHeader(id);
-  const [lineRows, slabRows] = await Promise.all([
+  const [[headerRow], lineRows, slabRows, chargeRows] = await Promise.all([
+    headerQuery({ ...headerColumns, ...clientBlockColumns }).where(eq(quotationMaster.id, id)),
     db
       .select()
       .from(quotationMasterCharge)
@@ -126,15 +171,32 @@ export async function quotationDetails(id) {
       .from(quotationMasterChargeSlab)
       .where(eq(quotationMasterChargeSlab.quotationMasterId, id))
       .orderBy(asc(quotationMasterChargeSlab.unitFrom), asc(quotationMasterChargeSlab.id)),
+    db
+      .select({ id: charges.chargeId, subHead: charges.subChargeNameHead })
+      .from(charges)
+      .where(
+        inArray(
+          charges.chargeId,
+          db
+            .select({ id: quotationMasterCharge.chargeId })
+            .from(quotationMasterCharge)
+            .where(eq(quotationMasterCharge.quotationMasterId, id)),
+        ),
+      ),
   ]);
+  if (!headerRow) throw new NotFoundError('Quotation not found');
+  const { clientGstNo, clientMobile, clientEmail, clientLegalName, clientAddress, ...headerOnly } = headerRow;
+  const header = toHeader(headerOnly);
+  const client = toClientBlock({ clientGstNo, clientMobile, clientEmail, clientLegalName, clientAddress });
+  const subHeadOf = new Map(chargeRows.map((row) => [row.id, clean(row.subHead)?.replace(/\s+/g, ' ')]));
   const lines = lineRows.map((row) => {
     const line = fromChargeRow(
       row,
       slabRows.filter((slab) => slab.quotationMasterChargeId === row.id),
     );
-    return { ...line, rule: ruleText(line) };
+    return { ...line, rule: ruleText(line), subHead: subHeadOf.get(row.chargeId) ?? null };
   });
-  return { ...header, lines };
+  return { ...header, client, lines };
 }
 
 // ---------- Options for the form ----------
@@ -310,8 +372,8 @@ const portsMeet = (a, b) => !a.length || !b.length || a.some((port) => b.include
  * charge twice. Matching = same client, sub-agent, type, mode, cargo type, container (blank = any), a shared port
  * (none = any port) and dates that meet.
  */
-async function assertNoOverlap(card, exceptId) {
-  const rows = await db
+async function assertNoOverlap(card, exceptId, executor = db) {
+  const rows = await executor
     .select({
       id: quotationMaster.id,
       subClientId: quotationMaster.subClientId,
@@ -431,4 +493,97 @@ export async function setQuotationActive(id, active, userName) {
     .update(quotationMaster)
     .set({ status: active, updated: istNow(), updatedBy: auditName(userName) })
     .where(eq(quotationMaster.id, id));
+}
+
+/**
+ * Renew: a copy of the card (header, every charge line and slab exactly as stored) with new dates, in one
+ * transaction. disableOld switches the old card off first, inside the same transaction, so the new one does not
+ * overlap it. Returns the new id.
+ */
+export async function renewQuotation(id, { validFrom, validTo, disableOld }, userName) {
+  if (validFrom > validTo) throw new BadRequestError('"Valid from" must be on or before "Valid to".');
+  const [old] = await db.select().from(quotationMaster).where(eq(quotationMaster.id, id));
+  if (!old) throw new NotFoundError('Quotation not found');
+  const [lineRows, slabRows] = await Promise.all([
+    db
+      .select()
+      .from(quotationMasterCharge)
+      .where(eq(quotationMasterCharge.quotationMasterId, id))
+      .orderBy(asc(quotationMasterCharge.id)),
+    db
+      .select()
+      .from(quotationMasterChargeSlab)
+      .where(eq(quotationMasterChargeSlab.quotationMasterId, id))
+      .orderBy(asc(quotationMasterChargeSlab.id)),
+  ]);
+  if (!lineRows.length) throw new BadRequestError('This quotation has no charge line to copy.');
+  const now = istNow();
+  const by = auditName(userName);
+  const card = {
+    clientId: old.clientId,
+    subClientId: old.subClientId,
+    type: old.shipmentType,
+    mode: old.shipmentMode,
+    cargoTypeId: old.cargoTypeId,
+    containerType: old.containerType,
+    containerSize: old.containerSize,
+    ports: portsOf(old.shipmentPort),
+    validFrom,
+    validTo,
+  };
+  return db.transaction(async (tx) => {
+    if (disableOld && old.status) {
+      await tx
+        .update(quotationMaster)
+        .set({ status: false, updated: now, updatedBy: by })
+        .where(eq(quotationMaster.id, id));
+    }
+    // read inside the transaction: the old card switched off above no longer counts
+    await assertNoOverlap(card, undefined, tx);
+    const { id: _oldId, created: _c, createdBy: _cb, updated: _u, updatedBy: _ub, ...header } = old;
+    const [created] = await tx
+      .insert(quotationMaster)
+      .output({ id: quotationMaster.id })
+      .values({
+        ...header,
+        quotCreated: `${validFrom}T00:00:00`,
+        quotValidUpto: `${validTo}T00:00:00`,
+        status: true,
+        created: now,
+        createdBy: by,
+      });
+    for (const { id: lineId, created: _lc, createdBy: _lcb, updated: _lu, updatedBy: _lub, ...line } of lineRows) {
+      const [saved] = await tx
+        .insert(quotationMasterCharge)
+        .output({ id: quotationMasterCharge.id })
+        .values({ ...line, quotationMasterId: created.id, created: now, createdBy: by });
+      const slabs = slabRows.filter((slab) => slab.quotationMasterChargeId === lineId);
+      if (slabs.length) {
+        await tx.insert(quotationMasterChargeSlab).values(
+          slabs.map(({ id: _slabId, ...slab }) => ({
+            ...slab,
+            quotationMasterId: created.id,
+            quotationMasterChargeId: saved.id,
+          })),
+        );
+      }
+    }
+    return created.id;
+  });
+}
+
+/** Estimate of one card for typed-in values (Quotation popup), priced as billing prices a job. */
+export async function estimateQuotation(id, body) {
+  const [[header], rows] = await Promise.all([
+    db.select({ id: quotationMaster.id }).from(quotationMaster).where(eq(quotationMaster.id, id)),
+    cardRowsFor(id),
+  ]);
+  if (!header) throw new NotFoundError('Quotation not found');
+  return estimateCard(rows, body);
+}
+
+/** The estimate with the card (header + client block) for its printed page. */
+export async function estimateForPrint(id, body) {
+  const [card, rows] = await Promise.all([quotationDetails(id), cardRowsFor(id)]);
+  return { card, estimate: estimateCard(rows, body), values: body.values };
 }
