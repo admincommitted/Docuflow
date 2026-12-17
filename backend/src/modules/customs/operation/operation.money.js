@@ -11,7 +11,8 @@ const CHUNK = 500;
 const money = (value) => Math.round(Number(value || 0) * 100) / 100;
 
 // a cost line: not a bill receipt, not rejected by the director (status 2)
-const COST_LINE = sql`(ex.Charges NOT IN ${RECEIPT_CHARGES} AND ISNULL(ex.status, '') <> '2')`;
+// not a rejected (2) or deleted (3) line
+const COST_LINE = sql`(ex.Charges NOT IN ${RECEIPT_CHARGES} AND ISNULL(ex.status, '') NOT IN ('2', '3'))`;
 
 /** The same states as the Work Queue's BILL_STATE (approvals.sql.js), on one job's flags. */
 function billState(row) {

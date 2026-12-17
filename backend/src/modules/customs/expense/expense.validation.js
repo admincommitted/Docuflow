@@ -43,6 +43,17 @@ const expenseLine = z.object({
   fileByName: text(500),
 });
 
+// a change to a line already saved (wrong amount, wrong receipt): the charge only while the line is not sent yet
+const lineChange = z.object({
+  chargeId: z.coerce.number().int().positive().nullish(),
+  amount: z.string().trim().regex(decimal, 'Amount must be a number (up to 2 decimals)'),
+  paymode: z.enum(['Receipted', 'Non-Receipted']),
+  date: isoDate,
+  narration: z.string().trim().max(1000).default('N/A'),
+});
+/** multipart: "line" holds the changes as JSON, "file" a new receipt (optional: the old one stays) */
+export const editLineBody = z.object({ line: jsonOf(lineChange) });
+
 /** multipart: field "line" holds the expense line as JSON, "file" the receipt */
 export const addLineBody = z.object({ line: jsonOf(expenseLine) });
 export const approvalBody = z.object({ docketNo: text(100) });

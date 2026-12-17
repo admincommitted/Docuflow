@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { ZipArchive } from 'archiver';
 import { ApiResponse, NotFoundError } from '../../../core/http/index.js';
+import { sendStoredFile } from './operation.files.js';
 import * as actions from './operation.actions.service.js';
 import * as expenseClose from './operation.expenseClose.service.js';
 import * as manual from './operation.manual.service.js';
@@ -32,6 +33,16 @@ async function sendZip(res, zipName, entries) {
   zip.pipe(res);
   for (const { filePath, name } of entries) zip.file(filePath, { name });
   await zip.finalize();
+}
+
+export async function supportingFiles(req, res) {
+  const { recordType, id } = req.valid.params;
+  ApiResponse.success(res, await operationService.supportingFilesOf(recordType, id));
+}
+
+export async function supportingFile(req, res) {
+  const { recordType, id, docId } = req.valid.params;
+  await sendStoredFile(res, await operationService.supportingFileOf(recordType, id, docId));
 }
 
 export async function downloadSupportingZip(req, res) {

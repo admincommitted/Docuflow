@@ -17,6 +17,16 @@ export async function addExpenseLine(recordType, id, line, file) {
   return data.data
 }
 
+/** change: { chargeId?, amount, paymode, date, narration }, file: a new receipt (optional). Answers { data, message }. */
+export async function editExpenseLine(recordType, id, expenseId, change, file) {
+  const form = new FormData()
+  form.append('line', JSON.stringify(change))
+  if (file) form.append('file', file)
+  const { data } = await axiosInstance.patch(`${fileUrl(recordType, id)}/lines/${expenseId}`, form)
+  return data
+}
+
+/** marks the line deleted: it stays on the page in red */
 export async function deleteExpenseLine(recordType, id, expenseId) {
   await axiosInstance.delete(`${fileUrl(recordType, id)}/lines/${expenseId}`)
 }

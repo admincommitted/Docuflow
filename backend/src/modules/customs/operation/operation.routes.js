@@ -14,6 +14,7 @@ import {
   detailsBody,
   docsZipBody,
   documentParams,
+  supportingFileParams,
   expenseCloseBody,
   expenseCloseQuery,
   labelsBody,
@@ -100,6 +101,14 @@ router.get(
   controller.downloadDocument,
 );
 router.get(`${row}/supporting-docs`, forRow, controller.downloadSupportingZip);
+// one by one, for the phone app: the list, then a file
+router.get(`${row}/supporting-docs/list`, forRow, controller.supportingFiles);
+router.get(
+  `${row}/supporting-docs/:docId/file`,
+  requireRecordTypePage,
+  validate({ params: supportingFileParams }),
+  controller.supportingFile,
+);
 router.post(`${row}/supporting-docs`, forRow, upload.array('files'), controller.uploadDocuments);
 router.post(`${row}/docket`, forRow, upload.array('files'), controller.uploadDocket);
 router.get(`${row}/conversation`, forRow, controller.conversation);

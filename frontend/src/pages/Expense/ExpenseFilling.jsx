@@ -15,6 +15,7 @@ import {
   Lock,
   LockOpen,
   Paperclip,
+  Pencil,
   Plus,
   Send,
   Trash2,
@@ -22,6 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import SectionStrip from '@/components/common/SectionStrip'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import {
   Badge,
   Button,
@@ -60,6 +62,7 @@ import { blobErrorMessage, openBlobInNewTab } from '@/utils/fileDownload'
 import {
   addExpenseLine,
   deleteExpenseLine,
+  editExpenseLine,
   fetchExpenseFile,
   fetchExpenseReceipt,
   sendForApproval,
@@ -120,7 +123,9 @@ const STAGES = {
   billPending: { label: 'Paid / bill pending', tab: 'Bill pending', variant: 'info' },
   billed: { label: 'Billed', tab: 'Billed', variant: 'success' },
   rejected: { label: 'Rejected', tab: 'Rejected', variant: 'destructive' },
+  deleted: { label: 'Deleted', tab: 'Deleted', variant: 'destructive' },
 }
+const isDeleted = (row) => row.stage === 'deleted'
 
 // a line without a button in the Action column says why (approve / reject is only for lines waiting with the director)
 function noActionReason(row, data) {
@@ -135,6 +140,8 @@ function noActionReason(row, data) {
       return 'Billed, nothing left to do'
     case 'rejected':
       return 'Rejected by the director'
+    case 'deleted':
+      return `Deleted${row.deletedBy ? ` by ${row.deletedBy}` : ''}${row.deletedAt ? ` on ${row.deletedAt}` : ''}`
     case 'saved':
       return data.shipment.isClosed ? 'Filling is closed, open it to edit' : 'Not sent yet, use Send'
     default:
@@ -509,13 +516,137 @@ function ExpenseForm({ data, recordType, id, onClose, onSaved }) {
   )
 }
 
+// why no line of this file can change now (the server checks the same); null: lines may change
+function fileLockOf(data) {
+  if (!data.canEdit) return 'Only the operation team can change expense lines'
+  if (data.shipment.isClosed) return 'The filling is closed: use “Open again” first'
+  if (data.bill?.state === 'pending') return 'The bill waits for approval: expenses cannot change now'
+  if (data.bill?.state === 'approved') return 'The bill is approved: expenses cannot change now'
+  return null
+}
+
+/** Change a saved line: amount, date, pay mode, receipt, narration; the charge only while it is not sent. */
+function EditLineDialog({ row, data, recordType, id, onClose, onSaved }) {
+  const [form, setForm] = useState(() => ({
+    chargeId: row?.chargeId ? String(row.chargeId) : '',
+    amount: row?.amount || '',
+    date: row?.date || today(),
+    paymode: row?.paymode === 'Non-Receipted' ? 'Non-Receipted' : 'Receipted',
+    narration: row?.narration || 'N/A',
+  }))
+  const [receipt, setReceipt] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const chargeOptions = useMemo(
+    () =>
+      data.charges
+        .filter((charge) => !charge.directToBill && !charge.needsDirector)
+        .map((charge) => ({ value: String(charge.id), label: charge.label })),
+    [data.charges],
+  )
+  const canChangeCharge = row?.stage === 'saved'
+  const set = (name) => (value) => setForm((current) => ({ ...current, [name]: value?.target ? value.target.value : value }))
+  const goesBack =
+    row?.stage === 'rejected' || (row?.directorActed && Number(form.amount) !== Number(row?.amount))
+
+  const save = async () => {
+    if (!/^\d+(\.\d{1,2})?$/.test(form.amount))
+      return notify.warning('Check the amount', { description: 'A number, up to 2 decimals' })
+    if (form.paymode === 'Receipted' && !receipt && !row.hasFile)
+      return notify.warning('Attach the receipt', { description: 'A receipted expense needs its receipt file' })
+    setSaving(true)
+    try {
+      const change = { ...form, chargeId: canChangeCharge && form.chargeId ? form.chargeId : null }
+      const result = await editExpenseLine(recordType, id, row.id, change, form.paymode === 'Receipted' ? receipt : null)
+      notify.success(result.message || 'Expense line changed', { description: `${row.charge} · ₹${form.amount}` })
+      onSaved()
+      onClose()
+    } catch (error) {
+      notify.error('Not changed', { description: errorMessage(error) })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open={Boolean(row)} onOpenChange={(next) => !next && !saving && onClose()}>
+      <DialogContent className="tw:sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Edit expense line</DialogTitle>
+          <DialogDescription>
+            {row?.charge} · ₹{row?.amount} · {STAGES[row?.stage]?.label}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="tw:grid tw:grid-cols-1 tw:gap-2 tw:sm:grid-cols-2">
+          <FormField label="Charge Type" className="tw:sm:col-span-2">
+            {canChangeCharge ? (
+              <SearchSelect options={chargeOptions} value={form.chargeId} onValueChange={set('chargeId')} />
+            ) : (
+              <Hint text="A sent line keeps its charge. For another charge delete this line and add a new one.">
+                <span className="tw:flex tw:h-7 tw:items-center tw:truncate tw:rounded-md tw:border tw:border-input tw:bg-muted tw:px-2 tw:text-[12px]">
+                  {row?.charge}
+                </span>
+              </Hint>
+            )}
+          </FormField>
+          <FormField label="Amount *">
+            <Input value={form.amount} onChange={set('amount')} inputMode="decimal" />
+          </FormField>
+          {recordType !== 'console' && (
+            <FormField label="Date">
+              <DateInput value={form.date} onValueChange={set('date')} />
+            </FormField>
+          )}
+          <FormField label="Receipt">
+            <Segmented options={['Receipted', 'Non-Receipted']} value={form.paymode} onValueChange={set('paymode')} />
+          </FormField>
+          <FormField label="Receipt file">
+            {form.paymode === 'Receipted' ? (
+              <FileButton
+                variant="outline"
+                onFiles={(files) => setReceipt(files[0] || null)}
+                className="tw:w-full tw:justify-start"
+              >
+                <Paperclip />
+                <span className="tw:truncate">
+                  {receipt ? receipt.name : row?.hasFile ? 'Keep current file (choose to replace)' : 'Choose file'}
+                </span>
+              </FileButton>
+            ) : (
+              <span className="tw:flex tw:h-7 tw:items-center tw:text-[12px] tw:text-muted-foreground">
+                {row?.hasFile ? 'The current file will be removed' : 'Not needed'}
+              </span>
+            )}
+          </FormField>
+          <FormField label="Narration" className="tw:sm:col-span-2">
+            <Input value={form.narration} onChange={set('narration')} maxLength={1000} />
+          </FormField>
+          {goesBack && (
+            <p className="tw:m-0 tw:rounded-md tw:border tw:border-warning/30 tw:bg-warning/10 tw:p-2 tw:text-[12px] tw:text-warning tw:sm:col-span-2">
+              This line goes back to the director for approval after saving.
+            </p>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="outline" disabled={saving} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="default" disabled={saving} onClick={save}>
+            {saving ? <LoaderCircle className="tw:animate-spin" /> : <Check />} Save changes
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /** The stage badge of a line; the director's reject reason / approval in its tooltip. */
 function StageCell({ row }) {
   const stage = STAGES[row.stage]
   const badge = <Badge variant={stage.variant}>{row.stage === 'rejected' ? 'Rejected' : stage.label}</Badge>
   const approved = row.directorActed && row.stage !== 'rejected'
-  const hint =
-    row.stage === 'rejected'
+  const hint = isDeleted(row)
+    ? noActionReason(row)
+    : row.stage === 'rejected'
       ? `Rejected by ${row.approvedBy || 'the director'}: ${row.directorRemark || 'no reason given'}`
       : approved
         ? `Approved by ${row.approvedBy || 'the director'}${row.directorRemark ? `: ${row.directorRemark}` : ''}`
@@ -542,6 +673,9 @@ function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
   const [rejecting, setRejecting] = useState(null)
   const [picked, setPicked] = useState([])
   const [paying, setPaying] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const [deleting, setDeleting] = useState(null)
+  const fileLock = recordType === 'console' ? null : fileLockOf(data)
   const canApprove = data.canApproveExpense
   const pendingRows = data.expenses.filter((row) => row.stage === 'withDirector')
   const pendingTotal = pendingRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
@@ -588,20 +722,51 @@ function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
     () => data.expenses.reduce((all, row) => ({ ...all, [row.stage]: (all[row.stage] || 0) + 1 }), {}),
     [data.expenses],
   )
-  const rows = tab === 'all' ? data.expenses : data.expenses.filter((row) => row.stage === tab)
-  const total = rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
+  // deleted lines last, in light red; they count in no total
+  const rows = (tab === 'all' ? data.expenses : data.expenses.filter((row) => row.stage === tab)).toSorted(
+    (a, b) => Number(isDeleted(a)) - Number(isDeleted(b)),
+  )
+  const liveRows = rows.filter((row) => !isDeleted(row))
+  const total = liveRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
 
   const remove = async (row) => {
     setBusyId(row.id)
     try {
       await deleteExpenseLine(recordType, id, row.id)
       notify.success('Expense line deleted', { description: `${row.charge} · ₹${row.amount}` })
+      setDeleting(null)
       onChanged()
     } catch (error) {
       notify.error('Not deleted', { description: errorMessage(error) })
     } finally {
       setBusyId(null)
     }
+  }
+  // Edit + Delete of a line (the operation team), disabled with the reason when the line or the file is locked
+  const changeButtons = (row) => {
+    if (isDeleted(row)) return <NoActionInfo text={noActionReason(row, data)} />
+    const lock = fileLock || row.lock
+    return (
+      <>
+        <IconButton
+          icon={Pencil}
+          label={lock ? `Edit: ${lock}` : 'Edit this line'}
+          size="icon-sm"
+          className="tw:text-primary"
+          disabled={Boolean(lock) || Boolean(busyId)}
+          onClick={() => setEditing(row)}
+        />
+        <IconButton
+          icon={busyId === row.id ? LoaderCircle : Trash2}
+          iconClassName={busyId === row.id ? 'tw:animate-spin' : ''}
+          label={lock ? `Delete: ${lock}` : 'Delete this line'}
+          size="icon-sm"
+          className="tw:text-red-600 tw:hover:bg-red-500/10"
+          disabled={Boolean(lock) || Boolean(busyId)}
+          onClick={() => setDeleting(row)}
+        />
+      </>
+    )
   }
   const openFile = async (row, which) => {
     try {
@@ -655,14 +820,8 @@ function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
       ) : null,
   }
 
-  const columns = [
-    // tick box, S.No, then Action and the stage, so what waits and its buttons show without scrolling
-    ...(visiblePayable.length ? [pickColumn] : []),
-    { key: 'sn', header: 'S.No', align: 'right', cell: (row, index) => index + 1 },
-    {
-      key: 'actions',
-      header: 'Action',
-      cell: (row) =>
+  // pay (accounts) or approve / reject (director); console lines not sent yet: delete
+  const mainAction = (row) =>
         row.payable && data.canPay ? (
           <IconButton
             icon={Banknote}
@@ -693,7 +852,7 @@ function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
               onClick={() => setRejecting(row)}
             />
           </span>
-        ) : row.stage === 'saved' && !data.shipment.isClosed && data.canEdit ? (
+        ) : recordType === 'console' && row.stage === 'saved' && !data.shipment.isClosed && data.canEdit ? (
           <IconButton
             icon={busyId === row.id ? LoaderCircle : Trash2}
             iconClassName={busyId === row.id ? 'tw:animate-spin' : ''}
@@ -701,10 +860,26 @@ function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
             size="icon-sm"
             className="tw:text-red-600 tw:hover:bg-red-500/10"
             disabled={busyId === row.id}
-            onClick={() => remove(row)}
+            onClick={() => setDeleting(row)}
           />
+        ) : null
+
+
+  const columns = [
+    // tick box, S.No, then Action and the stage, so what waits and its buttons show without scrolling
+    ...(visiblePayable.length ? [pickColumn] : []),
+    { key: 'sn', header: 'S.No', align: 'right', cell: (row, index) => index + 1 },
+    {
+      key: 'actions',
+      header: 'Action',
+      cell: (row) =>
+        recordType !== 'console' && data.canEdit ? (
+          <span className="tw:flex tw:items-center tw:gap-0.5">
+            {mainAction(row)}
+            {changeButtons(row)}
+          </span>
         ) : (
-          <NoActionInfo text={noActionReason(row, data)} />
+          mainAction(row) || <NoActionInfo text={noActionReason(row, data)} />
         ),
     },
     ...(tab === 'all'
@@ -770,7 +945,7 @@ function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
             </Button>
           )}
           <Badge variant="info">
-            {rows.length} lines · {money(total)}
+            {liveRows.length} lines · {money(total)}
           </Badge>
         </div>
       </div>
@@ -778,10 +953,39 @@ function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
         <DataTable
           columns={columns}
           rows={rows}
+          rowClassName={(row) =>
+            isDeleted(row) &&
+            'tw:bg-red-50 tw:text-red-900/70 tw:hover:bg-red-100/70 tw:dark:bg-red-950/40 tw:dark:text-red-200/70'
+          }
           emptyText={data.expenses.length ? 'No line in this stage' : 'No expense added yet'}
           className="tw:whitespace-nowrap"
         />
       </div>
+      {editing && (
+        <EditLineDialog
+          row={editing}
+          data={data}
+          recordType={recordType}
+          id={id}
+          onClose={() => setEditing(null)}
+          onSaved={onChanged}
+        />
+      )}
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        title="Delete expense line"
+        description={deleting ? `${deleting.charge} · ₹${deleting.amount} · ${deleting.narration || ''}` : ''}
+        warning={
+          recordType === 'console'
+            ? 'The line is removed for good.'
+            : 'The line leaves the totals and the approval / accounts lists. It stays here in red with its receipt.'
+        }
+        confirmLabel="Delete"
+        confirmIcon={Trash2}
+        busy={Boolean(deleting) && busyId === deleting.id}
+        onConfirm={() => remove(deleting)}
+        onClose={() => setDeleting(null)}
+      />
       <ReasonDialog
         open={Boolean(rejecting)}
         title="Reject expense line"

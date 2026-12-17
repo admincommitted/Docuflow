@@ -15,6 +15,7 @@ const DATE_MODES = ['date', 'gatepass', 'released'];
 export const recordTypeSchema = z.enum(Object.keys(RECORD_TYPES));
 export const recordTypeParams = z.object({ recordType: recordTypeSchema });
 export const rowParams = recordTypeParams.extend({ id });
+export const supportingFileParams = rowParams.extend({ docId: z.string().regex(/^\d{1,19}$/) });
 export const documentParams = rowParams.extend({ kind: z.enum(Object.keys(ROW_DOCUMENTS)) });
 
 export const airlineQuery = z.object({ mawb: z.string().trim().max(30).default('') });

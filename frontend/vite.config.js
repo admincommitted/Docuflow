@@ -25,6 +25,8 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: [{ find: /^@\//, replacement: fileURLToPath(new URL('./src/', import.meta.url)) }],
     },
+    // Chrome 109 / Edge 109 are the last on Windows 7 (office PCs): the built code must still run there
+    build: { target: ['chrome109', 'edge109', 'firefox115', 'safari15'], cssTarget: ['chrome109', 'edge109', 'firefox115', 'safari15'] },
     server: network,
     // "vite preview" only to check a build by hand; on the office PC the backend serves dist/ itself
     preview: network,

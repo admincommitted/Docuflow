@@ -54,7 +54,7 @@ const COUNTS_SQL = sql`
     UNION ALL SELECT COUNT(*), 'Today''s Gatepass', 'count6lbl', 6
       FROM Email_Configuration WITH (NOLOCK) WHERE eGatepass_Date = @TodayText
     UNION ALL SELECT COUNT(*), 'Today Exp. Booked', 'count8lbl', 8
-      FROM ExpenseDetails WITH (NOLOCK) WHERE Created = @Today
+      FROM ExpenseDetails WITH (NOLOCK) WHERE Created = @Today AND ISNULL(status, '') <> '3'
     UNION ALL SELECT COUNT(DISTINCT BE_Or_SE_No), 'Today''s Bill Pending', 'count9lbl', 9
       FROM TodayExpenses
       WHERE isExpenseVerify = 1 AND isBulkBillFilter != 1 AND (isApprove IS NULL OR isApprove = 0)

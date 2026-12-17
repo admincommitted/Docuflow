@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import mssql from 'mssql';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, pool } from '../../../config/database.js';
@@ -8,7 +9,14 @@ import { dmyDayList } from '../../../core/sql/dmyDays.js';
 import { RECORD_TYPES, ROW_DOCUMENTS } from './operation.constants.js';
 import { toShipmentRow } from './operation.mapper.js';
 import { physicalPathOf } from './operation.files.js';
-import { delayOf, indiaToday, missingDocsOf, needsUploadedDocs } from './operation.insights.js';
+import {
+  UPLOAD_DOC_TYPES,
+  delayOf,
+  docTypeBits,
+  indiaToday,
+  missingDocsOf,
+  needsUploadedDocs,
+} from './operation.insights.js';
 import { firstDocIdFor, refreshDocsIndex, uploadedDocCounts } from './operation.docsIndex.js';
 
 const MAX_ROWS = 5000;
@@ -325,6 +333,55 @@ export async function supportingDocumentsOf(recordTypeKey, id) {
   if (!found) throw new NotFoundError('Shipment not found');
   if (!found.files.length) throw new NotFoundError('No supporting documents found for this row.');
   return { files: found.files, zipName: `${safeFilePart(found.shipment.beNo || id)}_documents.zip` };
+}
+
+// a supporting document's type from its name, as the "docs missing" check reads it
+function docTypeLabelOf(name) {
+  const bits = docTypeBits(name);
+  const type = UPLOAD_DOC_TYPES.find((_, index) => bits & (1 << index));
+  return type ? type.label : 'Other';
+}
+
+// the job's supporting document rows (same rules as the zip: after the cut-off id, not another console's files)
+async function supportingRowsOf(recordTypeKey, id) {
+  const [shipment] = await execObjects(sql`
+    SELECT e.Email_Configuration_Id AS id, e.BE_Or_SE_Date AS beDate FROM Email_Configuration e
+    WHERE e.Email_Configuration_Id = ${id}
+      AND e.Record_Type = CAST(${RECORD_TYPES[recordTypeKey].recordType} AS varchar(100))`);
+  if (!shipment) throw new NotFoundError('Shipment not found');
+  const afterId = await firstDocIdFor([shipment.beDate]);
+  return execObjects(sql`
+    SELECT sd.docsId AS docId, sd.Docs_Name AS name, sd.Docs_Url AS url, sd.Created AS created FROM ShippingDocs sd
+    INNER JOIN Email_Configuration e ON e.Email_Configuration_Id = sd.Email_Configuration_Id
+    WHERE sd.docsId > ${afterId} AND sd.Email_Configuration_Id = ${id}
+      AND NOT EXISTS (SELECT 1 FROM consoleShipment cs
+        WHERE cs.id = sd.Email_Configuration_Id AND cs.shipmentNo = sd.BE_or_SE_No
+          AND ISNULL(sd.BE_or_SE_No, '') <> ISNULL(e.BE_Or_SE_No, ''))
+    ORDER BY sd.docsId DESC`);
+}
+
+/** The job's supporting documents one by one (the phone app lists them): [{ id, name, type, uploadedAt }]. */
+export async function supportingFilesOf(recordTypeKey, id) {
+  const rows = await supportingRowsOf(recordTypeKey, id);
+  return rows
+    .filter((row) => {
+      const fullPath = physicalPathOf(row.url);
+      return fullPath && fs.existsSync(fullPath);
+    })
+    .map((row) => ({
+      id: String(row.docId),
+      name: row.name || path.basename(physicalPathOf(row.url)),
+      type: docTypeLabelOf(row.name || row.url),
+      uploadedAt: row.created ? new Date(row.created).toISOString().slice(0, 16).replace('T', ' ') : null,
+    }));
+}
+
+/** The full path of one supporting document of the job. */
+export async function supportingFileOf(recordTypeKey, id, docId) {
+  const row = (await supportingRowsOf(recordTypeKey, id)).find((item) => String(item.docId) === String(docId));
+  const fullPath = row && physicalPathOf(row.url);
+  if (!fullPath || !fs.existsSync(fullPath)) throw new NotFoundError('File not found.');
+  return fullPath;
 }
 
 /** One folder name per job in the bulk zip: BE / SB no + date (job no when there is no BE / SB no). */

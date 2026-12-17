@@ -26,9 +26,16 @@ export async function addConsoleExpense(req, res) {
   ApiResponse.created(res, result, 'Expense saved');
 }
 
+export async function editExpense(req, res) {
+  const { recordType, id, expenseId } = req.valid.params;
+  const result = await expenseService.editExpense(recordType, id, expenseId, req.valid.body.line, req.file, req.user.name);
+  clearBillingCache();
+  ApiResponse.success(res, result, result.backToDirector ? 'Expense line changed, sent to the director again' : 'Expense line changed');
+}
+
 export async function deleteExpense(req, res) {
   const { recordType, id, expenseId } = req.valid.params;
-  await expenseService.deleteExpense(recordType, id, expenseId);
+  await expenseService.deleteExpense(recordType, id, expenseId, req.user.name);
   clearBillingCache();
   ApiResponse.success(res, null, 'Expense line deleted');
 }

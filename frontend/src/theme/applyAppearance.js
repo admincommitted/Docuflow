@@ -1,4 +1,5 @@
 import { COLOR_THEMES, DEFAULT_APPEARANCE, FONT_FAMILIES, FONT_SIZE } from './appearanceOptions'
+import { refreshLegacyColors } from './legacyColors'
 
 const LIGHT_SURFACES = {
   '--bg-main': '#f6f7f9',
@@ -49,6 +50,8 @@ export function applyAppearance(appearance) {
     '--app-font': font.stack,
   }
   for (const [name, value] of Object.entries(variables)) root.style.setProperty(name, value)
+  // old browsers: the theme colours are worked out again in plain rgb
+  refreshLegacyColors()
 
   loadGoogleFont(font)
   // zoom on the app container, not on <html>: popups (menus, selects, tooltips) are placed in <body> by pixel

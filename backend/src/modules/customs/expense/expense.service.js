@@ -46,13 +46,25 @@ export async function shipmentKeys(recordTypeKey, id) {
 
 // where a line is now. Order matters: a billed line is billed whatever else it says; a line waits for the director
 // only while it is sent (status 0), not approved (isValid 0), not paid and not billed (the approvals queue).
+// status 3 = deleted in this app (the old app never wrote it; its queues and the totals only read 0 / 1 / 2)
+const DELETED = '3';
+
 function stageOf(row) {
+  if (String(row.status) === DELETED) return 'deleted';
   if (String(row.status) === '2') return 'rejected';
   if (String(row.status) === '1') return 'saved';
   if (flag(row.isBilled)) return 'billed';
   if (flag(row.isPayed)) return 'billPending';
   if (row.isValid === false) return 'withDirector';
   return 'inAccount';
+}
+
+// why a line can no longer be edited / deleted here (null: it can, while the filling is open and no bill is sent)
+function lockOf(row) {
+  if (String(row.status) === DELETED) return 'Already deleted';
+  if (flag(row.isBilled)) return 'Billed: it cannot be changed';
+  if (flag(row.isPayed)) return 'Paid by accounts: it cannot be changed';
+  return null;
 }
 
 const toExpense = (row) => ({
@@ -83,6 +95,10 @@ const toExpense = (row) => ({
   directorRemark: text(row.isValidDesc),
   updated: text(row.updated),
   stage: stageOf(row),
+  // who deleted it and when (a deleted line keeps its receipt, shown in red at the end of the list)
+  deletedBy: String(row.status) === DELETED ? text(row.updatedBy) : null,
+  deletedAt: String(row.status) === DELETED ? text(row.updated) : null,
+  lock: lockOf(row),
   // what accounts may pay (approvals.sql LINE_TO_PAY)
   payable: stageOf(row) === 'inAccount' && row.isValid === true,
 });
@@ -254,17 +270,89 @@ async function fileOf(file) {
   return saveUpload('ExpenseDocs', file, `${stamp}_${oldStyleName(file.originalname)}`);
 }
 
-export async function deleteExpense(recordTypeKey, id, expenseId) {
-  if (recordTypeKey === 'console') return consoleExpense.deleteConsoleExpense(id, expenseId);
-  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+// one line of this shipment with what decides whether it may change
+async function lineOf(beNo, beDate, expenseId) {
   const [row] = await execObjects(sql`
-    SELECT status, filePath FROM ExpenseDetails
+    SELECT Id, status, isValid, isValidDesc, isPayed, isBilled, filePath, fileName, charge_id, Amount
+    FROM ExpenseDetails
     WHERE Id = ${expenseId} AND BE_or_SE_No = ${beKey(beNo)} AND BE_or_SE_Date = ${beKey(beDate)}`);
   if (!row) throw new NotFoundError('Expense line not found');
-  if (String(row.status) !== '1') throw new ConflictError('This line is already sent on and cannot be deleted here');
+  const lock = lockOf(row);
+  if (lock) throw new ConflictError(`${lock}.`);
+  return row;
+}
+
+// the update runs only if the line is still as it was read (no one paid / billed / deleted it meanwhile)
+const UNCHANGED = (row) => sql`Id = ${row.Id} AND status = ${String(row.status)}
+  AND (isPayed = 0 OR isPayed IS NULL) AND (isBilled = 0 OR isBilled IS NULL)`;
+const CHANGED_MEANWHILE = 'This line was changed by someone else just now. Please refresh and try again.';
+
+/**
+ * A wrong amount / receipt / date / narration. The charge changes only on a line not sent yet. A line the director
+ * approved goes back to the director when its amount changes; a rejected line goes back to the director on any change.
+ */
+export async function editExpense(recordTypeKey, id, expenseId, change, file, userName) {
+  if (recordTypeKey === 'console') throw new BadRequestError('A console line cannot be edited. Delete it and add it again.');
+  if (file && !isReceiptFile(file.buffer)) throw new BadRequestError(ONLY_RECEIPT_FILES);
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
   await requireOpenFilling(beNo, beDate);
-  await execObjects(sql`EXEC delete_Saved_Expense_Row_By_Id @expenseId = ${expenseId}`);
-  await removeStoredFiles([row.filePath]);
+  const row = await lineOf(beNo, beDate, expenseId);
+  const status = String(row.status);
+
+  let charge = null;
+  if (change.chargeId && Number(change.chargeId) !== Number(row.charge_id)) {
+    if (status !== '1') throw new BadRequestError('The charge of a sent line cannot change. Delete it and add a new line.');
+    [charge] = await execObjects(sql`
+      SELECT Charge_id, Charge_name, approveByDirector, will_Direct_Snd_Frm_Exp_To_Bill
+      FROM Charges WHERE Charge_id = ${change.chargeId}`);
+    if (!charge) throw new BadRequestError('Unknown charge');
+    if (flag(charge.approveByDirector) || flag(charge.will_Direct_Snd_Frm_Exp_To_Bill)) {
+      throw new BadRequestError('This charge needs its own line. Delete this line and add it again with the new charge.');
+    }
+  }
+
+  const hadFile = Boolean(text(row.filePath) && row.filePath !== '#');
+  if (change.paymode === 'Receipted' && !file && !hadFile) throw new BadRequestError('Attach the receipt file.');
+  const receipt = change.paymode === 'Receipted' && file ? await fileOf(file) : null;
+  const dropFile = change.paymode === 'Non-Receipted' && hadFile;
+
+  const amountChanged = Number(change.amount) !== Number(row.Amount);
+  const directorActed = row.isValidDesc != null && status === '0' && row.isValid === true;
+  const backToDirector = status === '2' || (directorActed && amountChanged);
+
+  let saved = false;
+  try {
+    const [result] = await execObjects(sql`
+      UPDATE ExpenseDetails SET Amount = ${change.amount}, Paymode = ${change.paymode}, fileDate = ${change.date},
+        Narration = ${change.narration},
+        ${charge ? sql`charge_id = ${charge.Charge_id}, Charges = ${charge.Charge_name},` : sql``}
+        ${receipt ? sql`filePath = ${receipt.storedPath}, fileName = ${receipt.name},` : sql``}
+        ${dropFile ? sql`filePath = '#', fileName = '',` : sql``}
+        ${backToDirector ? sql`status = '0', isValid = 0, isValidDesc = NULL, approveBy = NULL,` : sql``}
+        updated = ${istNow()}, updatedBy = ${userName}
+      WHERE ${UNCHANGED(row)};
+      SELECT @@ROWCOUNT AS changed;`);
+    saved = result?.changed === 1;
+  } finally {
+    if (!saved && receipt) await removeStoredFiles([receipt.storedPath]).catch(() => {});
+  }
+  if (!saved) throw new ConflictError(CHANGED_MEANWHILE);
+  // the replaced receipt is no longer needed
+  if ((receipt || dropFile) && hadFile) await removeStoredFiles([row.filePath]).catch(() => {});
+  return { backToDirector };
+}
+
+/** Marks the line deleted (status 3): it leaves the queues and totals but stays on the page in red, with its receipt. */
+export async function deleteExpense(recordTypeKey, id, expenseId, userName) {
+  if (recordTypeKey === 'console') return consoleExpense.deleteConsoleExpense(id, expenseId);
+  const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
+  await requireOpenFilling(beNo, beDate);
+  const row = await lineOf(beNo, beDate, expenseId);
+  const [result] = await execObjects(sql`
+    UPDATE ExpenseDetails SET status = ${DELETED}, updated = ${istNow()}, updatedBy = ${userName}
+    WHERE ${UNCHANGED(row)};
+    SELECT @@ROWCOUNT AS changed;`);
+  if (result?.changed !== 1) throw new ConflictError(CHANGED_MEANWHILE);
 }
 
 export async function sendForApproval(recordTypeKey, id, docketNo, userName) {

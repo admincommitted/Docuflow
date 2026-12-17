@@ -141,6 +141,7 @@ export async function jobSummary(user, recordTypeKey, id) {
     delay: delayOf(recordTypeKey, job),
     dsr: job.dsrFormId
       ? {
+          id: Number(job.dsrFormId),
           status: job.status,
           planningStatus: job.planningStatus,
           lastUpdate: lastStatusLine(raw.currStatus),

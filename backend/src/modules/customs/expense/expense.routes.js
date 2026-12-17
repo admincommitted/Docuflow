@@ -10,6 +10,7 @@ import {
   addLineBody,
   approvalBody,
   consoleFileParams,
+  editLineBody,
   fileParams,
   lineParams,
   receiptQuery,
@@ -45,6 +46,14 @@ router.get(
   requireExpenseViewer,
   validate({ params: lineParams, query: receiptQuery }),
   controller.receipt,
+);
+// edit: a wrong amount / receipt / date; delete marks the line deleted (status 3), it stays in the list in red
+router.patch(
+  `${file}/lines/:expenseId`,
+  requireRecordTypePage,
+  upload.single('file'),
+  validate({ params: lineParams, body: editLineBody }),
+  controller.editExpense,
 );
 router.delete(`${file}/lines/:expenseId`, forLine, controller.deleteExpense);
 router.post(
