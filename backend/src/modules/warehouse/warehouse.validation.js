@@ -67,9 +67,10 @@ export const stockOutBody = z
   })
   .superRefine(transporterRequired);
 
+// beDate may be left out: the BE / SB no alone finds its newest shipment
 export const shipmentQuery = z.object({
   beNo: requiredText(100, 'BE / SB no'),
-  beDate: isoDate,
+  beDate: isoDate.optional(),
 });
 
 export const linkBody = z.object({
@@ -86,7 +87,10 @@ const paging = {
   search: text(100),
 };
 
-export const itemsQuery = z.object(paging);
+// from / to (in date) are optional and only used when there is no search: a search finds the entry whatever its date
+export const itemsQuery = z
+  .object({ ...paging, from: isoDate.optional(), to: isoDate.optional() })
+  .refine((query) => !query.from || !query.to || query.from <= query.to, { message: 'From date is after the to date', path: ['from'] });
 
 const reportFilters = {
   from: isoDate,

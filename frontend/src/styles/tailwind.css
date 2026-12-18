@@ -70,7 +70,7 @@
   color-scheme: dark;
 }
 
-/* Docuflow shell: sidebar and card surfaces follow the colour theme and dark / light */
+/* Ubiq 360 shell: sidebar and card surfaces follow the colour theme and dark / light */
 :root {
   --sidebar-bg: #ffffff;
   --sidebar-text: #1f2937;

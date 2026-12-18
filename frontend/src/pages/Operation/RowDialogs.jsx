@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LoaderCircle, Printer, Save, Trash2 } from 'lucide-react'
 import {
   Button,
@@ -22,17 +22,21 @@ import { cn } from '@/lib/utils'
 import { useOptions } from '@/hooks/useOptions'
 import { oldDateToYmd } from '@/utils/dates'
 import { errorMessage } from '@/utils/axiosInstance'
-import { blobErrorMessage, openBlobInNewTab } from '@/utils/fileDownload'
+import { blobErrorMessage, openBlobInNewTab, openPrintPage } from '@/utils/fileDownload'
 import {
   deleteShipment,
   fetchAirline,
   fetchBarcodeLabels,
+  fetchChallan,
   fetchConversation,
   fetchStatus,
+  fetchTracking,
   saveDetails,
   saveStatus,
 } from './operationApi'
 import ConsoleForm from './ConsoleForm'
+import TrackingResult from './TrackingResult'
+import { trackingButtons } from './trackingButtons'
 
 // The popups of the Info icons. One is open at a time: <RowDialogs action={{ kind, row }} ... />
 
@@ -72,29 +76,66 @@ function DetailsForm({ row, recordType, numberLabel, onClose, onSaved }) {
     fileById: row.fileById ? String(row.fileById) : '',
     containerNo: row.containerNo || '',
   }))
-  const [saving, setSaving] = useState(false)
+  const [savedForm, setSavedForm] = useState(form)
+  const [busy, setBusy] = useState('') // save | print
+  const [tracking, setTracking] = useState(null) // { source, label, loading, sections, message, error }
+  const asked = useRef(0)
+  const changed = Object.keys(form).some((name) => form[name] !== savedForm[name])
+  // the names are saved with the ids: without the lists a picked client would be saved with an empty name
+  const namesReady = (!form.clientId || clients.length > 0) && (!form.fileById || users.length > 0)
+  const waitHint = namesReady ? 'Please wait, working on it' : 'Loading the client and user names, please wait'
   const set = (name) => (value) =>
     setForm((current) => ({ ...current, [name]: value?.target ? value.target.value : value }))
 
+  const saveForm = async () => {
+    const nameOf = (options, id) => options.find((option) => option.value === id)?.label || null
+    await saveDetails(recordType, row.id, {
+      ...form,
+      clientId: form.clientId || null,
+      clientName: nameOf(clients, form.clientId),
+      fileById: form.fileById || null,
+      fileByName: nameOf(users, form.fileById),
+    })
+    setSavedForm(form)
+    onSaved()
+  }
+
   const save = async (event) => {
     event.preventDefault()
-    setSaving(true)
+    setBusy('save')
     try {
-      const nameOf = (options, id) => options.find((option) => option.value === id)?.label || null
-      await saveDetails(recordType, row.id, {
-        ...form,
-        clientId: form.clientId || null,
-        clientName: nameOf(clients, form.clientId),
-        fileById: form.fileById || null,
-        fileByName: nameOf(users, form.fileById),
-      })
+      await saveForm()
       notify.success('Shipment details saved', { description: `${numberLabel} ${row.beNo}` })
-      onSaved()
       onClose()
     } catch (error) {
       notify.error('Details not saved', { description: errorMessage(error) })
     } finally {
-      setSaving(false)
+      setBusy('')
+    }
+  }
+
+  // the challan prints the saved client, so a changed form is saved first
+  const printChallan = async () => {
+    setBusy('print')
+    try {
+      if (changed) await saveForm()
+      await openPrintPage(() => fetchChallan(recordType, row.id))
+    } catch (error) {
+      notify.error('Challan not printed', { description: await blobErrorMessage(error) })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  // only the last button pressed shows its answer
+  const track = async ({ source, label, numbers }) => {
+    const turn = ++asked.current
+    setTracking({ source, label, loading: true })
+    try {
+      const answer = await fetchTracking(recordType, row.id, source, numbers)
+      if (turn === asked.current) setTracking({ source, label, ...answer })
+    } catch (error) {
+      if (turn === asked.current) setTracking({ source, label, error: errorMessage(error) })
     }
   }
 
@@ -152,13 +193,34 @@ function DetailsForm({ row, recordType, numberLabel, onClose, onSaved }) {
             />
           </FormField>
         </div>
+        {tracking && <TrackingResult tracking={tracking} onClose={() => setTracking(null)} />}
       </DialogBody>
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
-          Cancel
+      <DialogFooter className="tw:flex-wrap">
+        {trackingButtons(recordType, form).map((button) => (
+          <Button
+            key={button.source}
+            type="button"
+            variant="danger"
+            disabled={Boolean(button.problem) || tracking?.loading}
+            disabledHint={button.problem || 'Waiting for the last answer'}
+            onClick={() => track(button)}
+          >
+            {tracking?.loading && tracking.source === button.source && <LoaderCircle className="tw:animate-spin" />}
+            {button.label}
+          </Button>
+        ))}
+        <Button
+          type="button"
+          variant="outline"
+          onClick={printChallan}
+          disabled={Boolean(busy) || (changed && !namesReady)}
+          disabledHint={waitHint}
+        >
+          {busy === 'print' ? <LoaderCircle className="tw:animate-spin" /> : <Printer />}
+          {changed ? 'Save & print challan' : 'Print challan'}
         </Button>
-        <Button type="submit" variant="default" disabled={saving}>
-          {saving ? <LoaderCircle className="tw:animate-spin" /> : <Save />} Save
+        <Button type="submit" variant="default" disabled={Boolean(busy) || !namesReady} disabledHint={waitHint}>
+          {busy === 'save' ? <LoaderCircle className="tw:animate-spin" /> : <Save />} Save
         </Button>
       </DialogFooter>
     </form>

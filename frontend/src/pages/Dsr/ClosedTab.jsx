@@ -85,7 +85,7 @@ export default function ClosedTab() {
       {
         key: 'updated',
         header: 'Closed / updated',
-        title: 'Who changed it last and when (closing in Docuflow sets it; older rows show the last edit)',
+        title: 'Who changed it last and when (closing in Ubiq 360 sets it; older rows show the last edit)',
         cell: (row) => <ByOnCell by={row.updatedBy || row.createdBy} on={row.updated || row.created} />,
       },
       { key: 'trackingId', header: 'Docket' },

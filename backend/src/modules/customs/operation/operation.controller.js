@@ -7,6 +7,7 @@ import * as expenseClose from './operation.expenseClose.service.js';
 import * as manual from './operation.manual.service.js';
 import * as operationService from './operation.service.js';
 import * as summary from './operation.summary.service.js';
+import { trackShipment } from './operation.ulip.service.js';
 import { labelsOf } from './operation.bulk.service.js';
 import { markJobIndexStale } from './operation.jobIndex.js';
 import { airportLabelsPdf } from './barcodeLabel.js';
@@ -191,6 +192,12 @@ export async function challan(req, res) {
   const { recordType, id } = req.valid.params;
   const { html, fileName } = await manual.challanHtml(recordType, [id]);
   res.attachment(fileName).type('text/html').send(html);
+}
+
+/** LDB / ACMES / ICEGATE answer of one shipment, asked live. */
+export async function track(req, res) {
+  const { recordType, id, source } = req.valid.params;
+  ApiResponse.success(res, await trackShipment(recordType, id, source, req.valid.query));
 }
 
 export async function previewExpenseClose(req, res) {

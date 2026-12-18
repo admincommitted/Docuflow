@@ -97,7 +97,7 @@ const portFilter = (shipmentType, length, strict) =>
 const boeTypeFilter = (boeType, length) => sql` AND LTRIM(RTRIM(e.BE_Or_SE_Type)) = ${varchar(boeType, length)}`;
 
 export const LOCATION_APPLY = sql`
-  OUTER APPLY (SELECT TOP 1 currentlocation FROM UlipLdbTrackLog ultl
+  OUTER APPLY (SELECT TOP 1 currentlocation FROM UlipLdbTrackLog ultl WITH (NOLOCK)
     WHERE ultl.be_or_se_no = e.be_or_se_no AND ultl.be_or_se_date = e.be_or_se_date ORDER BY ultl.id DESC) ultl`;
 
 /**
@@ -108,9 +108,9 @@ export const LOCATION_APPLY = sql`
  */
 function shipmentListQuery({ dateMatch, recordType, top, omit = [], released = false, filters = [], count = false }) {
   const from = sql`
-    FROM Email_Configuration e
-    ${released ? sql`LEFT JOIN ExpenseDetails ex ON e.BE_or_SE_No = ex.BE_or_SE_No AND e.BE_Or_SE_Date = ex.BE_Or_SE_Date` : sql``}
-    LEFT JOIN dsrForm df ON df.boeno = e.BE_or_SE_No AND CAST(df.boeFilled AS DATE) = CONVERT(DATE, e.BE_Or_SE_Date, 105)`;
+    FROM Email_Configuration e WITH (NOLOCK)
+    ${released ? sql`LEFT JOIN ExpenseDetails ex WITH (NOLOCK) ON e.BE_or_SE_No = ex.BE_or_SE_No AND e.BE_Or_SE_Date = ex.BE_Or_SE_Date` : sql``}
+    LEFT JOIN dsrForm df WITH (NOLOCK) ON df.boeno = e.BE_or_SE_No AND CAST(df.boeFilled AS DATE) = CONVERT(DATE, e.BE_Or_SE_Date, 105)`;
   const where = sql`WHERE ${dateMatch} AND e.Record_Type = ${varchar(recordType, 100)}${sql.join(filters, sql``)}`;
   // the tracking OUTER APPLY gives at most one row, so it never changes the count
   if (count) return sql`SELECT COUNT(*) AS total ${from} ${where}`;
@@ -304,7 +304,7 @@ export async function supportingDocumentsOfMany(recordTypeKey, ids) {
   const list = [...new Set(ids.map(Number))];
   const shipments = await execObjects(sql`
     SELECT e.Email_Configuration_Id AS id, e.BE_Or_SE_No AS beNo, e.BE_Or_SE_Date AS beDate, e.Job_Id AS jobId
-    FROM Email_Configuration e
+    FROM Email_Configuration e WITH (NOLOCK)
     WHERE e.Email_Configuration_Id IN (${sql.raw(list.join(', '))})
       AND e.Record_Type = CAST(${RECORD_TYPES[recordTypeKey].recordType} AS varchar(100))`);
   if (!shipments.length) return [];
@@ -345,7 +345,7 @@ function docTypeLabelOf(name) {
 // the job's supporting document rows (same rules as the zip: after the cut-off id, not another console's files)
 async function supportingRowsOf(recordTypeKey, id) {
   const [shipment] = await execObjects(sql`
-    SELECT e.Email_Configuration_Id AS id, e.BE_Or_SE_Date AS beDate FROM Email_Configuration e
+    SELECT e.Email_Configuration_Id AS id, e.BE_Or_SE_Date AS beDate FROM Email_Configuration e WITH (NOLOCK)
     WHERE e.Email_Configuration_Id = ${id}
       AND e.Record_Type = CAST(${RECORD_TYPES[recordTypeKey].recordType} AS varchar(100))`);
   if (!shipment) throw new NotFoundError('Shipment not found');

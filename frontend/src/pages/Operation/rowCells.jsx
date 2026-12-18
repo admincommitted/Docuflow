@@ -8,6 +8,7 @@ import {
   CircleX,
   FolderDown,
   LoaderCircle,
+  Mail,
   MessagesSquare,
   Paperclip,
   Printer,
@@ -22,7 +23,15 @@ import { errorMessage } from '@/utils/axiosInstance'
 import { blobErrorMessage, openBlobInNewTab, openPrintPage, saveBlob } from '@/utils/fileDownload'
 import { preloadFilling } from '@/pages/Expense/preloadFilling'
 import { BOE_TYPE_OPTIONS } from './operationConfig'
-import { fetchChallan, fetchDocument, fetchSupportingZip, uploadDocket, uploadSupportingDocs } from './operationApi'
+import {
+  fetchChallan,
+  fetchDocument,
+  fetchSupportingZip,
+  mailDocsForNumber,
+  prefetchMailDocuments,
+  uploadDocket,
+  uploadSupportingDocs,
+} from './operationApi'
 
 // The action columns of the old BOE / SB master grid: Info icons, Docs, Upload, Docket, BOE links, Expense.
 
@@ -211,15 +220,24 @@ export function DocketCell({ row, recordType, onChanged }) {
 }
 
 // BOE column letters of the old grid: c = customs copy, f = first copy, b = BOE (final), g = gatepass
+// the old app's round letters and colours: c blue (yellow on Export), f / b green (b is L on Export), g red
+const BLUE = '#428bca'
+const GREEN = '#3c990b'
+const RED = '#e5343d'
+const YELLOW = '#ffb61e'
 const LETTERS = [
-  { kind: 'custom-copy', letter: 'c', label: 'Customs copy' },
-  { kind: 'first-copy', letter: 'f', label: 'First copy' },
-  { kind: 'final-copy', letter: 'b', label: 'Final BOE / SB' },
-  { kind: 'gatepass', letter: 'g', label: 'Gatepass' },
+  { kind: 'custom-copy', letter: 'c', label: 'Customs copy', color: BLUE, exportColor: YELLOW },
+  { kind: 'first-copy', letter: 'f', label: 'First copy', color: GREEN },
+  { kind: 'final-copy', letter: 'b', exportLetter: 'L', label: 'Final BOE / SB', color: GREEN },
+  { kind: 'gatepass', letter: 'g', label: 'Gatepass', color: RED },
 ]
+const ROUND =
+  'tw:inline-flex tw:size-6 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full tw:text-[12px] tw:font-bold'
 const TYPE_LABEL = Object.fromEntries(BOE_TYPE_OPTIONS.map((option) => [option.value, option.label]))
 
-export function BoeLinksCell({ row, recordType }) {
+/** onMail(row) opens the mailbox window on this BE / SB no. */
+export function BoeLinksCell({ row, recordType, onMail }) {
+  const prefetchMail = () => prefetchMailDocuments(mailDocsForNumber(row.beNo))
   const open = async (kind) => {
     try {
       await openBlobInNewTab(() => fetchDocument(recordType, row.id, kind))
@@ -231,23 +249,41 @@ export function BoeLinksCell({ row, recordType }) {
     <div className="tw:flex tw:items-center tw:gap-0.5">
       {row.beType?.length === 1 && (
         <Hint text={TYPE_LABEL[row.beType] || `Type ${row.beType}`}>
-          <span className="tw:inline-flex tw:size-5 tw:items-center tw:justify-center tw:rounded tw:bg-amber-500/15 tw:text-[11px] tw:font-bold tw:text-amber-700 tw:dark:text-amber-300">
+          <span className={ROUND} style={{ backgroundColor: YELLOW, color: '#000000', border: '1px solid #e1a21e' }}>
             {row.beType}
           </span>
         </Hint>
       )}
-      {LETTERS.filter(({ kind }) => row.documents.includes(kind)).map(({ kind, letter, label }) => (
-        <Hint key={kind} text={`Open ${label}`}>
-          <button
-            type="button"
-            aria-label={`Open ${label}`}
-            onClick={() => open(kind)}
-            className="tw:inline-flex tw:size-5 tw:cursor-pointer tw:items-center tw:justify-center tw:rounded tw:border tw:border-primary/30 tw:bg-primary/10 tw:text-[11px] tw:font-bold tw:text-primary tw:transition-colors tw:hover:bg-primary tw:hover:text-white"
-          >
-            {letter}
-          </button>
-        </Hint>
-      ))}
+      {LETTERS.filter(({ kind }) => row.documents.includes(kind)).map(
+        ({ kind, letter, exportLetter, label, color, exportColor }) => {
+          const exporting = recordType === 'export'
+          const background = (exporting && exportColor) || color
+          return (
+            <Hint key={kind} text={`Open ${label}`}>
+              <button
+                type="button"
+                aria-label={`Open ${label}`}
+                onClick={() => open(kind)}
+                className={`${ROUND} tw:cursor-pointer tw:transition-opacity tw:hover:opacity-80`}
+                style={{ backgroundColor: background, color: background === YELLOW ? '#000000' : '#ffffff' }}
+              >
+                {(exporting && exportLetter) || letter}
+              </button>
+            </Hint>
+          )
+        },
+      )}
+      {onMail && row.beNo?.length >= 3 && (
+        <IconButton
+          icon={Mail}
+          label="Find its documents in the mailbox"
+          size="icon-sm"
+          className={ICON}
+          onMouseEnter={prefetchMail}
+          onFocus={prefetchMail}
+          onClick={() => onMail(row)}
+        />
+      )}
     </div>
   )
 }

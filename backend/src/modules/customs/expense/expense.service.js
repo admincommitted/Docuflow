@@ -138,6 +138,8 @@ export async function expenseFileOf(recordTypeKey, id, user) {
       clientId: shipment.clientId ?? null,
       clientName: text(shipment.clientName),
       subClientId: shipment.subClientId ?? null,
+      // the names too, so a form that sends the job's own values back (the phone) keeps them as they are
+      subClientName: text(shipment.subClientName),
       cargoTypeId: shipment.cargoTypeId ?? null,
       chargableWT: text(shipment.chargableWT),
       containerType: text(shipment.containerType),
@@ -146,6 +148,7 @@ export async function expenseFileOf(recordTypeKey, id, user) {
       containerNo: text(shipment.containerNo),
       clearanceType: text(shipment.clearanceType),
       fileById: shipment.fileById ?? null,
+      fileByName: text(shipment.fileByName),
       assessableValue: text(shipment.TOT_ASS_Val),
       dutyValue: text(shipment.Total_Duty),
       additionalInfo: String(shipment.additionalInfo || '')

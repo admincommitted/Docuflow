@@ -64,6 +64,14 @@ export const detailsBody = z.object({
   containerNo: text(1000),
 });
 
+export const trackParams = rowParams.extend({ source: z.enum(['ldb', 'acmes', 'icegate02', 'icegate09']) });
+export const trackQuery = z.object({
+  mawbNo: text(100),
+  hawbNo: text(100),
+  containerNo: text(20),
+  portCode: text(100),
+});
+
 export const statusBody = z.object({
   statusCounter: z.coerce.number().int().min(0),
   description: z.string().trim().min(2, 'Write the status').max(1000),

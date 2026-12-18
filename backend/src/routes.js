@@ -9,6 +9,7 @@ import consoleRoutes from './modules/customs/console/console.routes.js';
 import manifestRoutes from './modules/customs/manifest/manifest.routes.js';
 import approvalRoutes from './modules/approvals/approvals.routes.js';
 import operationRoutes from './modules/customs/operation/operation.routes.js';
+import mailDocumentRoutes from './modules/customs/mailDocuments/mailDocuments.routes.js';
 import profileRoutes from './modules/user/profile/profile.routes.js';
 import settingsRoutes from './modules/user/settings/settings.routes.js';
 import { clearApprovalsCacheOnWrite } from './modules/approvals/approvals.cache.js';
@@ -21,6 +22,7 @@ const PROTECTED_ROUTES = [
   ['/dsr', dsrRoutes],
   ['/warehouse', warehouseRoutes],
   ['/operations', operationRoutes],
+  ['/mail-documents', mailDocumentRoutes],
   ['/expense', expenseRoutes],
   ['/consoles', consoleRoutes],
   ['/manifests', manifestRoutes],

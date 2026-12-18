@@ -209,7 +209,7 @@ export default function Sidebar() {
           <BrandMark className={cn('tw:size-7', collapsed && 'tw:lg:hidden')} iconClassName="tw:size-3.5" />
           <div className={cn('tw:flex tw:min-w-0 tw:flex-1 tw:flex-col', collapsed && 'tw:lg:hidden')}>
             <span className="tw:text-[14px] tw:leading-tight tw:font-bold tw:text-foreground">
-              Docu<span className="tw:text-primary">flow</span>
+              <span style={{ color: '#0b7d80' }}>UBIQ</span> <span style={{ color: '#f7941d' }}>360</span>
             </span>
             <span className="tw:truncate tw:text-[10px] tw:leading-tight tw:text-muted-foreground">{COMPANY}</span>
           </div>

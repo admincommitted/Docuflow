@@ -31,12 +31,29 @@ export const db = drizzle({ client: pool });
 
 export const databaseLabel = () => `${host}${instanceName ? `\\${instanceName}` : ''} / ${name}`;
 
+let connecting = null; // one connect at a time, shared by every request that finds the pool closed
+
+/**
+ * Opens the pool when it is not open: at start SQL Server may still be starting (PC just switched on), or the link
+ * dropped later (SQL Server restarted, laptop slept). Every API request calls this, so the next click reconnects.
+ */
+export function ensureDatabase() {
+  if (pool.connected) return Promise.resolve();
+  connecting ??= pool
+    .connect()
+    .then(() => undefined)
+    .finally(() => {
+      connecting = null;
+    });
+  return connecting;
+}
+
 /** Opens the pool and runs one small query; throws when the database cannot be reached. */
 export async function checkDatabase() {
   if (!user || !password || !name) {
     throw new Error('DB_NAME, DB_USER and DB_PASSWORD must be set in backend/.env');
   }
-  if (!pool.connected) await pool.connect();
+  await ensureDatabase();
   await pool.request().batch(SESSION_SETTINGS_SQL);
   const [row] = await db.execute(sql`SELECT DB_NAME() AS databaseName, @@VERSION AS serverVersion`, 'objects');
   return row;

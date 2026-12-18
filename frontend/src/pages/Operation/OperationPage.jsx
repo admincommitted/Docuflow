@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlarmClock,
@@ -10,6 +10,7 @@ import {
   ListFilter,
   LoaderCircle,
   LockKeyhole,
+  Mail,
   RefreshCw,
   RotateCcw,
   Printer,
@@ -53,8 +54,10 @@ import {
   fetchDocument,
   fetchListMoney,
   fetchShipments,
+  mailDocsForWeek,
   prefetchExpenseClosePreview,
   prefetchJobSummary,
+  prefetchMailDocuments,
 } from './operationApi'
 import JobDrawer from './JobDrawer'
 import PartySummary from './PartySummary'
@@ -63,6 +66,7 @@ import { useColumnPrefs, useSavedViews } from './listPrefs'
 import { DelayBadge, DocsCheckCell, MoneyCell, PartyCell } from './insightCells'
 import ConsoleList from './ConsoleList'
 import ExpenseCloseDialog from './ExpenseCloseDialog'
+import MailDocsDialog from './MailDocsDialog'
 import RowDialogs from './RowDialogs'
 import { BoeLinksCell, DocketCell, DocsCell, ExpenseCell, InfoCell, UploadCell } from './rowCells'
 import {
@@ -271,6 +275,7 @@ function OperationList({ type, view, hasJobs, focusJob }) {
   const canDelete = useAuthStore((state) => (state.user?.roles || []).some((role) => ADMIN_ROLES.includes(role)))
   const canBulkClose = useAuthStore((state) => state.pages.includes(PAGES.expenseBulkClose))
   const [bulkCloseOpen, setBulkCloseOpen] = useState(false)
+  const [mailRequest, setMailRequest] = useState(null) // { beNo? } while the mailbox window is open
   const closeDialog = useCallback(() => setAction(null), [])
   const navigate = useNavigate()
   const userId = useAuthStore((state) => state.user?.id)
@@ -284,6 +289,8 @@ function OperationList({ type, view, hasJobs, focusJob }) {
   const savedViews = useSavedViews(userId, type)
 
   const setFilter = (name) => (value) => setFilters((current) => ({ ...current, [name]: value }))
+  // only the newest search counts: a slow earlier one (today) is cancelled and can no longer end the loading
+  const running = useRef(null)
 
   const load = useCallback(
     async (activeFilters, startPage = 1) => {
@@ -295,9 +302,17 @@ function OperationList({ type, view, hasJobs, focusJob }) {
         })
         return
       }
+      running.current?.abort()
+      const request = new AbortController()
+      running.current = request
       setLoading(true)
       try {
-        const fresh = await fetchShipments(config.recordType, requestParams(activeFilters, config.hasBoeType))
+        const fresh = await fetchShipments(
+          config.recordType,
+          requestParams(activeFilters, config.hasBoeType),
+          request.signal,
+        )
+        if (running.current !== request) return
         setResult(fresh)
         setLoadedFilters(activeFilters)
         setPage(startPage)
@@ -312,9 +327,13 @@ function OperationList({ type, view, hasJobs, focusJob }) {
           })
         }
       } catch (error) {
+        if (running.current !== request) return // replaced by a newer search
         notify.error('Shipments not loaded', { description: errorMessage(error) })
       } finally {
-        setLoading(false)
+        if (running.current === request) {
+          running.current = null
+          setLoading(false)
+        }
       }
     },
     [config],
@@ -333,8 +352,10 @@ function OperationList({ type, view, hasJobs, focusJob }) {
     )
   }, [type, view, loadedFilters, quickFilter, chip, page, pageSize])
 
+  // a new tab starts from its own default filters (dates, type, search); the list on screen stays until it loads
   const changeMode = (mode) => {
-    const next = { ...filters, mode }
+    const base = filtersFromView(null)
+    const next = mode === 'gatepass' ? { ...base, mode, from: today(), to: today() } : { ...base, mode }
     setFilters(next)
     if (mode === 'today' || mode === 'pending') load(next)
   }
@@ -433,7 +454,9 @@ function OperationList({ type, view, hasJobs, focusJob }) {
       {
         key: 'boe',
         header: config.docLabel,
-        cell: (row) => <BoeLinksCell row={row} recordType={recordType} />,
+        cell: (row) => (
+          <BoeLinksCell row={row} recordType={recordType} onMail={({ beNo }) => setMailRequest({ beNo })} />
+        ),
       },
       { key: 'expense', header: 'Expense', cell: (row) => <ExpenseCell row={row} recordType={recordType} /> },
       {
@@ -831,6 +854,14 @@ function OperationList({ type, view, hasJobs, focusJob }) {
               </Button>
             </span>
           </Hint>
+          <IconButton
+            icon={Mail}
+            label="Mail documents"
+            variant="outline"
+            onClick={() => setMailRequest({})}
+            onMouseEnter={() => prefetchMailDocuments(mailDocsForWeek())}
+            onFocus={() => prefetchMailDocuments(mailDocsForWeek())}
+          />
           <Hint text={`Add a ${config.docLabel} by hand or many from Excel`}>
             <Button variant="outline" asChild>
               <Link to={`/manual-entry?type=${recordType}`}>
@@ -1011,6 +1042,7 @@ function OperationList({ type, view, hasJobs, focusJob }) {
         onParty={openParty}
       />
       <PartySummary name={party} onClose={() => setParty(null)} onOpenJob={openJob} />
+      <MailDocsDialog request={mailRequest} onClose={() => setMailRequest(null)} />
       <RowDialogs
         action={action}
         recordType={recordType}

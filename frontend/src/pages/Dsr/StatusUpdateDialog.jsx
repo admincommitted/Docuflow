@@ -146,7 +146,7 @@ function StatusForm({ id, onClose, onSaved }) {
         </div>
       </DialogBody>
       <DialogFooter>
-        <Hint text="The client is not e-mailed from Docuflow yet (the old app sent a status mail on every update)">
+        <Hint text="The client is not e-mailed from Ubiq 360 yet (the old app sent a status mail on every update)">
           <span className="tw:mr-auto tw:inline-flex tw:items-center tw:gap-1 tw:text-[11px] tw:text-muted-foreground">
             <Info className="tw:size-3.5" /> No client e-mail
           </span>

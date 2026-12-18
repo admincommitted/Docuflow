@@ -47,12 +47,16 @@ const listQuery = z
 
 const idParams = z.object({ id });
 
-const statusBody = z.object({
-  statusStep: z.coerce.number({ error: 'Pick a status' }).int().min(0).max(999),
-  text: requiredText(350, "Today's update"),
-  isPriority: z.boolean().default(false),
-  allowBack: z.boolean().default(false),
-});
+// otherStatus: a status not in the list ("Other"); the step then stays where it is
+const statusBody = z
+  .object({
+    statusStep: z.coerce.number().int().min(0).max(999).optional().nullable(),
+    otherStatus: z.string().trim().max(100).optional().nullable(),
+    text: requiredText(350, "Today's update"),
+    isPriority: z.boolean().default(false),
+    allowBack: z.boolean().default(false),
+  })
+  .refine((body) => body.statusStep != null || body.otherStatus, { message: 'Pick a status', path: ['statusStep'] });
 
 const closeBody = z.object({ force: z.boolean().default(false) });
 

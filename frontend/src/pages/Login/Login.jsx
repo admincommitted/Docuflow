@@ -12,7 +12,6 @@ import { errorMessage } from '@/utils/axiosInstance'
 import ShipmentScene from './ShipmentScene'
 import './loginForm.css'
 
-const APP_NAME = import.meta.env.VITE_APP_NAME || 'Docuflow'
 // large fields for this page only (the shared Input is the compact 28px box)
 const LOGIN_INPUT =
   'tw:h-[46px] tw:rounded-[11px] tw:border-[1.5px] tw:pl-[42px] tw:pr-3 tw:text-[14px] tw:hover:border-primary/60 tw:focus-visible:border-primary tw:focus-visible:ring-4 tw:focus-visible:ring-primary/15 tw:data-[required=true]:border-input'
@@ -69,7 +68,9 @@ export default function Login() {
             <div className="tw:flex tw:items-center tw:gap-3">
               <BrandMark className="tw:size-11" iconClassName="tw:size-6" />
               <div className="tw:leading-tight">
-                <p className="tw:text-[16px] tw:font-bold tw:text-foreground">{APP_NAME}</p>
+                <p className="tw:text-[16px] tw:font-bold tw:text-foreground">
+                  <span style={{ color: '#0b7d80' }}>UBIQ</span> <span style={{ color: '#f7941d' }}>360</span>
+                </p>
                 <p className="tw:text-[12px] tw:text-muted-foreground">Committed Cargo Care Limited</p>
               </div>
             </div>

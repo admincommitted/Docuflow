@@ -6,13 +6,14 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../../core/ht
 import { RECORD_TYPES } from './operation.constants.js';
 import { fileStamp, removeStoredFiles, safeName, saveUpload } from './operation.files.js';
 
-// Row actions of the BOE / SB lists on the old stored procedures. No e-mail, WhatsApp or ULIP calls on purpose.
+// Row actions of the BOE / SB lists on the old stored procedures. No e-mail or WhatsApp calls on purpose
+// (the ULIP lookups are in operation.ulip.service.js).
 
 const execObjects = (query) => db.execute(query, 'objects');
 const DELETE_ROLES = ['ADMIN', 'DIRECTOR'];
 
 // BE / SB no + date (dd-mm-yyyy) identify a shipment in every old table
-async function shipmentKeys(recordTypeKey, id) {
+export async function shipmentKeys(recordTypeKey, id) {
   const [row] = await db
     .select({
       id: emailConfiguration.emailConfigurationId,

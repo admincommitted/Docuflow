@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import compression from 'compression';
 import { env } from './config/env.js';
+import { ensureDatabase } from './config/database.js';
 import { authenticate } from './middlewares/auth.middleware.js';
 import { apiNotFound, errorHandler } from './middlewares/errorHandler.middleware.js';
 import healthRoutes from './modules/system/health/health.routes.js';
@@ -21,6 +22,11 @@ export function createApp() {
   app.use(express.urlencoded({ limit: BODY_LIMIT, extended: true }));
 
   app.use('/api/health', healthRoutes);
+  // the database may have been down at start or dropped since: reconnect before the request reaches a query
+  // (when it is still down, the query's own error answers the request)
+  app.use('/api', (req, res, next) => {
+    ensureDatabase().then(() => next(), () => next());
+  });
   app.use('/api/auth', authRoutes);
 
   app.use('/api', authenticate, createProtectedApiRouter());

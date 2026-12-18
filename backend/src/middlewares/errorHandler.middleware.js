@@ -27,7 +27,10 @@ export function errorHandler(error, req, res, next) {
   const reference = errorReference();
   const { status, body } = answerFor(error, reference);
   if (status >= 500) {
-    console.error(`[API ${reference}] ${req.method} ${req.originalUrl.split('?')[0]} ->`, error.stack || error);
+    // a failed query keeps the database's own reason in .cause: print it first, the long SQL after
+    const reason = error.cause ? ` (${error.cause.code || ''} ${error.cause.number || ''} ${error.cause.message})` : '';
+    console.error(`[API ${reference}] ${req.method} ${req.originalUrl.split('?')[0]} -> ${error.name}${reason}`);
+    console.error(error.stack || error);
   }
   return res.status(status).json(body);
 }

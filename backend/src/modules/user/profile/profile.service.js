@@ -2,10 +2,11 @@ import { sql } from 'drizzle-orm';
 import { db } from '../../../config/database.js';
 import { BadRequestError } from '../../../core/http/index.js';
 import { currentSession, verifyPassword } from '../../auth/auth.service.js';
+import { photoVersion } from './profile.photo.js';
 
 export async function getProfile(userId) {
-  const { user } = await currentSession(userId);
-  return user;
+  const [{ user }, version] = await Promise.all([currentSession(userId), photoVersion(userId)]);
+  return { ...user, photoVersion: version };
 }
 
 /**

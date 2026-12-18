@@ -2,8 +2,8 @@ import axiosInstance, { prefetchApi } from '@/utils/axiosInstance'
 import { daysAgo, today } from '@/utils/dates'
 
 /** Shipments of one list: recordType 'import' | 'export', params { mode, from, to, shipmentType, boeType, search, paramField } */
-export async function fetchShipments(recordType, params) {
-  const { data } = await axiosInstance.get(`/operations/${recordType}`, { params })
+export async function fetchShipments(recordType, params, signal) {
+  const { data } = await axiosInstance.get(`/operations/${recordType}`, { params, signal })
   return data.data
 }
 
@@ -11,6 +11,21 @@ export async function fetchDocument(recordType, id, kind) {
   const { data } = await axiosInstance.get(`/operations/${recordType}/${id}/documents/${kind}`, {
     responseType: 'blob',
   })
+  return data
+}
+
+// ---- documents straight from the mailbox (view / download only) ----
+export const mailDocsForNumber = (beNo) => ({ search: beNo })
+export const mailDocsForWeek = () => ({ from: daysAgo(6), to: today() })
+export const prefetchMailDocuments = (params) => prefetchApi('/mail-documents', params)
+
+export async function fetchMailDocuments(params) {
+  const { data } = await axiosInstance.get('/mail-documents', { params })
+  return data.data
+}
+
+export async function fetchMailDocument({ folderNo, uid, part }) {
+  const { data } = await axiosInstance.get(`/mail-documents/${folderNo}/${uid}/${part}`, { responseType: 'blob' })
   return data
 }
 
@@ -100,6 +115,15 @@ export async function uploadShipmentsExcel(recordType, file) {
 export async function fetchExcelTemplate() {
   const { data } = await axiosInstance.get('/operations/excel-template', { responseType: 'blob' })
   return data
+}
+
+/** LDB / ACMES / ICEGATE answer of one shipment, always asked live: { sections: [{ title, columns, rows }], message } */
+export async function fetchTracking(recordType, id, source, numbers) {
+  const { data } = await axiosInstance.get(`${rowUrl(recordType, id)}/track/${source}`, {
+    params: numbers,
+    cache: false,
+  })
+  return data.data
 }
 
 export async function fetchChallan(recordType, id) {

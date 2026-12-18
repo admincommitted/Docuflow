@@ -1,7 +1,7 @@
 /** Colour themes: `primary` drives buttons, active menu, focus; `accent` is the second end of gradients. */
 export const COLOR_THEMES = [
   { id: 'ocean', label: 'Electric Blue', primary: '#0b5cff', accent: '#4c8dff' },
-  { id: 'teal', label: 'Docuflow Teal', primary: '#0f766e', accent: '#14b8a6' },
+  { id: 'teal', label: 'Ubiq Teal', primary: '#0f766e', accent: '#14b8a6' },
   { id: 'indigo', label: 'Indigo', primary: '#4338ca', accent: '#6366f1' },
   { id: 'emerald', label: 'Emerald', primary: '#047857', accent: '#10b981' },
   { id: 'royal', label: 'Royal Purple', primary: '#6d28d9', accent: '#8b5cf6' },

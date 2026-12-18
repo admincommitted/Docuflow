@@ -37,7 +37,7 @@ export default function ManualTab() {
   return (
     <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-2">
       <Notice>
-        For goods that came in before their BE / SB is in Docuflow. The entry must be linked to its BE / SB later
+        For goods that came in before their BE / SB is in Ubiq 360. The entry must be linked to its BE / SB later
         (Warehouse Items, Link BE / SB) before it can be stocked out.
       </Notice>
       <WarehouseForm

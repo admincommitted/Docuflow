@@ -38,6 +38,19 @@ export const env = Object.freeze({
     password: process.env.DB_PASSWORD,
     encrypt: process.env.DB_ENCRYPT === 'true',
   }),
+  // the mailbox that receives the BOE / SB documents; only ever read (modules/customs/mailDocuments)
+  documentMail: Object.freeze({
+    host: process.env.IMAP_HOST || 'imap.gmail.com',
+    port: Number(process.env.IMAP_PORT) || 993,
+    user: process.env.CHA_EMAIL,
+    password: process.env.CHA_EMAIL_PASSWORD,
+  }),
+  // ULIP (government tracking): LDB, ACMES and ICEGATE lookups of one shipment
+  ulip: Object.freeze({
+    baseUrl: process.env.ULIP_BASE_URL || 'https://www.ulip.dpiit.gov.in/ulip/v1.0.0/',
+    username: process.env.ULIP_USERNAME,
+    password: process.env.ULIP_PASSWORD,
+  }),
   docs: Object.freeze({
     root: process.env.DOCS_ROOT || 'D:\\',
     viewPrefix: process.env.DOCS_VIEW_PREFIX || '../D Drive/',

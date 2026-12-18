@@ -1,0 +1,88 @@
+{
+  "expo": {
+    "name": "Ubiq 360",
+    "slug": "ubiq360",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.committedcargo.ubiq360",
+      "buildNumber": "1"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#026D70",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "package": "com.committedcargo.ubiq360",
+      "versionCode": 1,
+      "permissions": [
+        "android.permission.CAMERA"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single",
+      "name": "Ubiq 360",
+      "shortName": "Ubiq 360",
+      "description": "Ubiq 360 by Committed Cargo Care Limited: customs clearance and freight jobs, documents, approvals, DSR and warehouse.",
+      "themeColor": "#026d70",
+      "backgroundColor": "#ffffff"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-secure-store",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/logo-mark.png",
+          "imageWidth": 110,
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff"
+        }
+      ],
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Ubiq 360 uses the camera to photograph shipment documents and cargo.",
+          "photosPermission": "Ubiq 360 picks photos of shipment documents to upload.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true,
+            "useLegacyPackaging": true
+          }
+        }
+      ],
+      "./plugins/withShortObjectPaths",
+      "./plugins/withReleaseSigning"
+    ],
+    "scheme": "ubiq360",
+    "experiments": {
+      "typedRoutes": false
+    },
+    "description": "Ubiq 360 by Committed Cargo Care Limited: customs clearance and freight jobs, documents, approvals, DSR and warehouse.",
+    "backgroundColor": "#ffffff",
+    "primaryColor": "#026d70"
+  }
+}

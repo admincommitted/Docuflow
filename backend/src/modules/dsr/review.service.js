@@ -274,19 +274,24 @@ export async function historyOf(id) {
 
 const noCommas = (value) => String(value || '').replace(/,/g, ';');
 
-export async function updateStatus(id, { statusStep, text, isPriority, allowBack }, userName) {
+export async function updateStatus(id, { statusStep: pickedStep, otherStatus, text, isPriority, allowBack }, userName) {
   const row = await dsrRow(id);
   if (row.status !== 1) throw new BadRequestError('This DSR is closed. Reopen it before updating the status.');
-  const [step] = await execObjects(sql`
-    SELECT TOP 1 statusStep FROM statusSegment
-    WHERE statusStep = ${statusStep} AND (${row.recordType} IS NULL OR recordType = ${row.recordType})`);
-  if (!step) throw new BadRequestError(`Status step ${statusStep} does not exist for ${row.recordType || 'this DSR'}`);
   const current = row.statusStep ?? 0;
-  if (statusStep < current && !allowBack) {
-    throw new BadRequestError(`The DSR is at step ${current}. Tick "allow going back" to set an earlier step.`);
+  // "Other": a status written by hand keeps the DSR on its step
+  const statusStep = otherStatus ? current : pickedStep;
+  if (!otherStatus) {
+    const [step] = await execObjects(sql`
+      SELECT TOP 1 statusStep FROM statusSegment
+      WHERE statusStep = ${statusStep} AND (${row.recordType} IS NULL OR recordType = ${row.recordType})`);
+    if (!step) throw new BadRequestError(`Status step ${statusStep} does not exist for ${row.recordType || 'this DSR'}`);
+    if (statusStep < current && !allowBack) {
+      throw new BadRequestError(`The DSR is at step ${current}. Tick "allow going back" to set an earlier step.`);
+    }
   }
   // the history is one comma separated text, so a comma would split the line
-  const description = `${noCommas(text).trim()} (Up. By ${noCommas(userName)})`;
+  const said = otherStatus ? `${noCommas(otherStatus).trim()}: ${noCommas(text).trim()}` : noCommas(text).trim();
+  const description = `${said} (Up. By ${noCommas(userName)})`;
   const [result] = await execObjects(sql`
     BEGIN TRY
       DECLARE @rows INT;

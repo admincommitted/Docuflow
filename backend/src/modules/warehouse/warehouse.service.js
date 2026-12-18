@@ -112,10 +112,21 @@ async function findShipments(beNo, beDate) {
     }));
 }
 
+/** The newest date a BE / SB no was filed on (for a search by the number alone), or null. */
+async function newestDateOf(beNo) {
+  const [row] = await execObjects(sql`
+    SELECT TOP 1 BE_Or_SE_Date AS beDate FROM Email_Configuration WITH (NOLOCK)
+    WHERE BE_Or_SE_No = ${beNo} AND NULLIF(LTRIM(RTRIM(BE_Or_SE_Date)), '') IS NOT NULL
+    ORDER BY Email_Configuration_Id DESC`);
+  return row ? fromOldDate(row.beDate) : null;
+}
+
 /** BE/SB No + date -> the shipment (the first one, like the old page) and its open warehouse entry, if any. */
-export async function shipmentOf({ beNo, beDate }) {
+export async function shipmentOf({ beNo, beDate: askedDate }) {
+  const beDate = askedDate || (await newestDateOf(beNo));
+  if (!beDate) throw new NotFoundError('No shipment found for this BE / SB no');
   const matches = await findShipments(beNo, beDate);
-  if (!matches.length) throw new NotFoundError('No shipment found for this BE / SB no and date');
+  if (!matches.length) throw new NotFoundError(askedDate ? 'No shipment found for this BE / SB no and date' : 'No shipment found for this BE / SB no');
   const [shipment] = matches;
   return { ...shipment, matchCount: matches.length, openEntry: await openEntryOf(shipment.shipmentId) };
 }
@@ -251,8 +262,10 @@ export async function manualStockIn(body, files, user) {
 
 // ---------- Items (inside now) ----------
 
-function itemsWhere(search) {
+function itemsWhere(search, from, to) {
   const parts = [sql`w.status = 1`];
+  if (!search && from) parts.push(sql`w.in_DateTime >= ${from}`);
+  if (!search && to) parts.push(sql`w.in_DateTime < DATEADD(DAY, 1, CAST(${to} AS date))`);
   if (search) {
     const pattern = sql`CAST(${likeText(search)} AS varchar(110))`;
     const columns = [
@@ -270,8 +283,8 @@ function itemsWhere(search) {
   return sql.join(parts, sql` AND `);
 }
 
-export async function listItems({ page, pageSize, search }) {
-  const where = itemsWhere(search);
+export async function listItems({ page, pageSize, search, from, to }) {
+  const where = itemsWhere(search, from, to);
   const [rows, [{ total }]] = await Promise.all([
     execObjects(sql`
       SELECT ${ROW_COLUMNS}, LEFT(w.description, 300) AS description, LEFT(w.remark, 300) AS remark,

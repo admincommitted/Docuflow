@@ -302,7 +302,7 @@ function UserDialog({ open, editing, users, options, onClose, onSaved }) {
         <DialogHeader>
           <DialogTitle>{editing ? `Edit user · ${editing.name}` : 'Add user'}</DialogTitle>
           <DialogDescription>
-            {editing ? 'Leave the passwords blank to keep them' : 'A new login for Docuflow'}
+            {editing ? 'Leave the passwords blank to keep them' : 'A new login for Ubiq 360'}
           </DialogDescription>
         </DialogHeader>
         {open && (

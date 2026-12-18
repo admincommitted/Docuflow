@@ -26,6 +26,8 @@ import {
   rowParams,
   searchQuery,
   statusBody,
+  trackParams,
+  trackQuery,
 } from './operation.validation.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 20 } });
@@ -126,6 +128,12 @@ router.put(
   controller.updateStatus,
 );
 router.get(`${row}/challan`, forRow, controller.challan);
+router.get(
+  `${row}/track/:source`,
+  requireRecordTypePage,
+  validate({ params: trackParams, query: trackQuery }),
+  controller.track,
+);
 router.post(
   `${row}/barcode`,
   requireRecordTypePage,

@@ -8,6 +8,8 @@ import { warmDocsIndex } from './modules/customs/operation/operation.docsIndex.j
 import { warmJobIndex } from './modules/customs/operation/operation.jobIndex.js';
 
 const WARM_DELAY_MS = 3000;
+const RETRY_MS = 15000; // SQL Server can start later than PM2 when the PC switches on
+let setupDone = false;
 
 process.on('unhandledRejection', (reason) => console.error('[Global] Unhandled Rejection:', reason));
 
@@ -16,17 +18,20 @@ async function connectDatabase() {
   try {
     const { databaseName } = await checkDatabase();
     console.log(`MS SQL connected: ${databaseLabel()} (${databaseName})`);
+    // the setup could not run while the database was down: run it now
+    if (!setupDone) setupDone = (await runDbSetup()).ok;
     warmDashboardCache();
     // the in-memory lists behind the job search, party summary and missing-documents badge, after the dashboard
     setTimeout(() => warmJobIndex().finally(() => warmDocsIndex()), WARM_DELAY_MS);
   } catch (error) {
-    console.warn(`[DB] Not connected (${databaseLabel()}): ${error.message}`);
+    console.warn(`[DB] Not connected (${databaseLabel()}): ${error.message}. Trying again in ${RETRY_MS / 1000} s.`);
+    setTimeout(connectDatabase, RETRY_MS);
   }
 }
 
 async function startServer() {
   // first bring the database up to date (new df_ tables, indexes), then open the API
-  await runDbSetup();
+  setupDone = (await runDbSetup()).ok;
 
   const server = http.createServer(createApp());
   server.on('error', (error) => {
