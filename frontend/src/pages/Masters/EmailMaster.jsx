@@ -282,6 +282,7 @@ function EmailMasterTab() {
   return (
     <>
       <MasterTable
+        phone={{ title: 'clientName', main: ['typeName', 'recordType', 'sendTo'] }}
         rows={byRecordType(rows, recordType)}
         columns={tableColumns}
         searchKeys={SEARCH_KEYS}
@@ -343,6 +344,7 @@ function EmailReportTab() {
 
   return (
     <MasterTable
+      phone={{ title: 'clientName', main: ['typeName', 'recordType', 'sendTo'] }}
       rows={shown}
       columns={[...columns, STATUS_COLUMN]}
       searchKeys={SEARCH_KEYS}

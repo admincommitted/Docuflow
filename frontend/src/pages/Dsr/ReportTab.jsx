@@ -459,7 +459,7 @@ export default function ReportTab() {
             ) : (
               <>
                 <TableProperties className="tw:size-6" />
-                <p className="tw:m-0">Pick a saved layout on the left, or press New layout to make one for an agent.</p>
+                <p className="tw:m-0">Pick a saved layout (Layouts), or press New layout to make one for an agent.</p>
                 <p className="tw:m-0 tw:text-[12px]">
                   A layout is the list of columns an agent gets in its DSR report (open shipments + last closed ones).
                 </p>

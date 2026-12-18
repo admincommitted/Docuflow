@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { IconButton, Skeleton } from '@/components/ui'
+import { IconButton, Skeleton, Table } from '@/components/ui'
 
 /** The answer of one tracking button, as small tables inside the window. */
 export default function TrackingResult({ tracking, onClose }) {
@@ -20,8 +20,8 @@ export default function TrackingResult({ tracking, onClose }) {
         {sections.map(({ title, columns, rows }) => (
           <div key={title}>
             <p className="tw:m-0 tw:mb-1 tw:text-[11px] tw:font-semibold tw:text-muted-foreground">{title}</p>
-            <div className="tw:overflow-x-auto">
-              <table className="tw:w-full tw:border-collapse tw:text-[12px]">
+            <div>
+              <Table>
                 <thead>
                   <tr>
                     {columns.map((column) => (
@@ -45,7 +45,7 @@ export default function TrackingResult({ tracking, onClose }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             </div>
           </div>
         ))}

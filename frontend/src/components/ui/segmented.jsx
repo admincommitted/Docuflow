@@ -16,7 +16,7 @@ function Segmented({ options, value, onValueChange, disabled, className, 'aria-l
       aria-label={ariaLabel}
       data-slot="segmented"
       className={cn(
-        'tw:flex tw:h-7 tw:w-full tw:min-w-0 tw:items-center tw:gap-0.5 tw:overflow-hidden tw:rounded-md tw:border tw:border-input tw:bg-muted tw:p-0.5',
+        'tw:flex tw:h-7 tw:w-full tw:min-w-0 tw:items-center tw:gap-0.5 tw:overflow-hidden tw:rounded-md tw:border tw:border-input tw:bg-muted tw:p-0.5 tw:max-md:overflow-x-auto',
         className,
       )}
     >
@@ -25,7 +25,7 @@ function Segmented({ options, value, onValueChange, disabled, className, 'aria-l
           key={item.value}
           value={item.value}
           title={item.label}
-          className="tw:h-full tw:min-w-0 tw:flex-auto tw:cursor-pointer tw:truncate tw:rounded-[4px] tw:px-1.5 tw:text-[12px] tw:whitespace-nowrap tw:text-foreground tw:transition-colors tw:outline-none tw:hover:bg-accent tw:focus-visible:ring-2 tw:focus-visible:ring-ring/50 tw:disabled:cursor-not-allowed tw:disabled:opacity-50 tw:data-[state=on]:bg-primary tw:data-[state=on]:text-primary-foreground"
+          className="tw:h-full tw:min-w-0 tw:flex-auto tw:cursor-pointer tw:truncate tw:max-md:shrink-0 tw:rounded-[4px] tw:px-1.5 tw:text-[12px] tw:whitespace-nowrap tw:text-foreground tw:transition-colors tw:outline-none tw:hover:bg-accent tw:focus-visible:ring-2 tw:focus-visible:ring-ring/50 tw:disabled:cursor-not-allowed tw:disabled:opacity-50 tw:data-[state=on]:bg-primary tw:data-[state=on]:text-primary-foreground"
         >
           {item.label}
         </ToggleGroupPrimitive.Item>

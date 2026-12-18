@@ -273,6 +273,11 @@ export default function BillsTab({ onChanged }) {
     <>
       <ApprovalFilters list={list} statuses={STATUSES} sources={SOURCES} />
       <ApprovalTable
+        phone={
+          isConsole
+            ? { title: 'client', main: ['shipmentNo', 'shipmentDate', 'mawbNo', 'hawbQuantity'] }
+            : { title: 'party', badge: 'state', main: ['beNo', 'billNo', 'billAmount', 'billedBy'] }
+        }
         list={list}
         columns={columns}
         noun={isConsole ? 'shipments' : 'jobs'}

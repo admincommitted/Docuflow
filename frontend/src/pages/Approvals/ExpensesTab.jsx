@@ -115,7 +115,13 @@ export default function ExpensesTab({ onChanged }) {
   return (
     <>
       <ApprovalFilters list={list} statuses={STATUSES} withExpenseBy />
-      <ApprovalTable list={list} columns={columns} noun="jobs" emptyText="No job for these filters" />
+      <ApprovalTable
+        phone={{ title: 'party', badge: 'recordType', main: ['beNo', 'beDate', 'pending', 'approved', 'filedBy'] }}
+        list={list}
+        columns={columns}
+        noun="jobs"
+        emptyText="No job for these filters"
+      />
       <ConfirmDialog
         open={Boolean(confirming)}
         title={`Approve ${confirming?.pendingCount || ''} line(s)`}

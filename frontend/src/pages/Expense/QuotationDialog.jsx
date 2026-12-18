@@ -13,6 +13,7 @@ import {
   DialogTitle,
   Hint,
   Skeleton,
+  Table,
 } from '@/components/ui'
 import { notify } from '@/components/ui/notify'
 import { fetchJobQuotation, fetchProforma } from '@/pages/Approvals/approvalsApi'
@@ -126,8 +127,16 @@ function QuotationBody({ recordType, id, subtitle, onUseAmount, onClose }) {
           <>
             {data.reason && <p className="tw:text-[12px] tw:text-warning">{data.reason}</p>}
             {lines.length ? (
-              <div className="tw:max-h-[50vh] tw:overflow-auto tw:rounded-md tw:border tw:border-border">
-                <table className="tw:w-full tw:text-[12px]">
+              <div className="tw:max-h-[50vh] tw:overflow-auto tw:rounded-md tw:border tw:border-border tw:max-md:max-h-none">
+                {/* on a phone the rows are cards without the header line, so its "tick all" sits here */}
+                <label className="tw:flex tw:items-center tw:gap-2 tw:px-2 tw:py-1.5 tw:text-[12px] tw:md:hidden">
+                  <Checkbox
+                    checked={picked.length === lines.length}
+                    onCheckedChange={() => setPicked(picked.length === lines.length ? [] : lines.map((l) => l.key))}
+                  />
+                  Tick all
+                </label>
+                <Table containerClassName="tw:overflow-visible">
                   <thead className="tw:sticky tw:top-0 tw:bg-table-head tw:text-table-head-text">
                     <tr className="tw:text-left">
                       <th className="tw:w-8 tw:px-2 tw:py-1">
@@ -188,7 +197,7 @@ function QuotationBody({ recordType, id, subtitle, onUseAmount, onClose }) {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </Table>
               </div>
             ) : (
               <p className="tw:text-[12px] tw:text-muted-foreground">No charge to show for this job.</p>

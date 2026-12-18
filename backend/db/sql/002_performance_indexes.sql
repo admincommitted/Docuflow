@@ -32,6 +32,12 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_df_ExpenseDetails_stat
         INCLUDE (BE_or_SE_No, BE_or_SE_Date, isBillFinal, isApprove, Amount, Charges, accountPerson, transID,
                  operationPerson, isValidDesc, Docket_No, sendToAccountDt, sendToBillDt);
 
+-- trg_MasterInsert (runs each time a job is saved): "is this BE already in dsrForm" read all 68,000 pages, 4-5 s per save
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_df_dsrForm_recordType_boeNo' AND object_id = OBJECT_ID('dbo.dsrForm'))
+    CREATE NONCLUSTERED INDEX IX_df_dsrForm_recordType_boeNo
+        ON dbo.dsrForm (recordType, boeNo)
+        INCLUDE (boeFilled);
+
 -- earlier tries of this script that the procedures do not use (their CONVERT(date, ...) filters cannot seek)
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_df_EmailConfig_RecordType_Dates' AND object_id = OBJECT_ID('dbo.Email_Configuration'))
     DROP INDEX IX_df_EmailConfig_RecordType_Dates ON dbo.Email_Configuration;

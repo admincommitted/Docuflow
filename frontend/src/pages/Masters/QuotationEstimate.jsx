@@ -159,7 +159,7 @@ export default function QuotationEstimate({ quotationId }) {
               rows={result.lines}
               emptyText="No charge line"
               rowClassName={(row) => (row.included ? '' : 'tw:opacity-50')}
-              mobileCards={false}
+              phone={{ title: 'chargeName', main: ['amount', 'gstAmount', 'total', 'calc'] }}
             />
           </div>
           <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-x-4 tw:gap-y-1 tw:text-[12px]">

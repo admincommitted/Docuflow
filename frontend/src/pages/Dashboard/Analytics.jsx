@@ -738,7 +738,7 @@ export default function Analytics() {
                 <YAxis
                   type="category"
                   dataKey="name"
-                  width={96}
+                  width={112}
                   tick={<NameTick size={15} />}
                   tickLine={false}
                   axisLine={false}

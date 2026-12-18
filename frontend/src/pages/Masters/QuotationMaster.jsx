@@ -16,6 +16,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import SectionStrip from '@/components/common/SectionStrip'
+import FilterForm from '@/components/common/FilterForm'
 import {
   Badge,
   Button,
@@ -87,7 +88,7 @@ function FilterCard({ filters, setFilters, onSearch, onClear, loading }) {
   const clients = useOptions('clients')
   const set = (name) => (value) => setFilters((current) => ({ ...current, [name]: value ?? '' }))
   return (
-    <form
+    <FilterForm
       onSubmit={(event) => {
         event.preventDefault()
         onSearch(filters)
@@ -133,7 +134,7 @@ function FilterCard({ filters, setFilters, onSearch, onClear, loading }) {
           clearLabel="All"
         />
       </FormField>
-      <FormField label="Search" className="tw:w-52 tw:max-w-full">
+      <FormField label="Search" className="phone-search tw:w-52 tw:max-w-full">
         <Input
           leftIcon={Search}
           placeholder="Client, port, cargo, #no"
@@ -150,7 +151,7 @@ function FilterCard({ filters, setFilters, onSearch, onClear, loading }) {
           <Eraser /> Clear
         </Button>
       </div>
-    </form>
+    </FilterForm>
   )
 }
 
@@ -388,7 +389,7 @@ export default function QuotationMaster() {
       />
       <div className="tw:flex tw:min-h-[320px] tw:flex-1 tw:flex-col tw:overflow-hidden tw:rounded-lg tw:border tw:border-border tw:bg-card">
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:border-border tw:px-2 tw:py-1.5">
-          <div className="tw:w-56 tw:max-w-full">
+          <div className="phone-fill tw:w-56 tw:max-w-full">
             <Input
               leftIcon={ListFilter}
               placeholder="Filter this page"
@@ -442,6 +443,7 @@ export default function QuotationMaster() {
             </div>
           ) : (
             <DataTable
+              phone={{ title: 'clientName', main: ['type', 'mode', 'portText', 'valid'] }}
               columns={columns}
               rows={pageRows}
               emptyText="No quotation for these filters"

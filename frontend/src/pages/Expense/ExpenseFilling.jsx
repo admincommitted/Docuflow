@@ -153,7 +153,10 @@ function NoActionInfo({ text }) {
   if (!text) return null
   return (
     <Hint text={text}>
-      <span className="tw:inline-flex tw:size-6 tw:items-center tw:justify-center tw:text-muted-foreground" tabIndex={0}>
+      <span
+        className="tw:inline-flex tw:size-6 tw:items-center tw:justify-center tw:text-muted-foreground"
+        tabIndex={0}
+      >
         <Info className="tw:size-3.5" />
       </span>
     </Hint>
@@ -544,9 +547,9 @@ function EditLineDialog({ row, data, recordType, id, onClose, onSaved }) {
     [data.charges],
   )
   const canChangeCharge = row?.stage === 'saved'
-  const set = (name) => (value) => setForm((current) => ({ ...current, [name]: value?.target ? value.target.value : value }))
-  const goesBack =
-    row?.stage === 'rejected' || (row?.directorActed && Number(form.amount) !== Number(row?.amount))
+  const set = (name) => (value) =>
+    setForm((current) => ({ ...current, [name]: value?.target ? value.target.value : value }))
+  const goesBack = row?.stage === 'rejected' || (row?.directorActed && Number(form.amount) !== Number(row?.amount))
 
   const save = async () => {
     if (!/^\d+(\.\d{1,2})?$/.test(form.amount))
@@ -556,7 +559,13 @@ function EditLineDialog({ row, data, recordType, id, onClose, onSaved }) {
     setSaving(true)
     try {
       const change = { ...form, chargeId: canChangeCharge && form.chargeId ? form.chargeId : null }
-      const result = await editExpenseLine(recordType, id, row.id, change, form.paymode === 'Receipted' ? receipt : null)
+      const result = await editExpenseLine(
+        recordType,
+        id,
+        row.id,
+        change,
+        form.paymode === 'Receipted' ? receipt : null,
+      )
       notify.success(result.message || 'Expense line changed', { description: `${row.charge} · ₹${form.amount}` })
       onSaved()
       onClose()
@@ -822,48 +831,47 @@ function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
 
   // pay (accounts) or approve / reject (director); console lines not sent yet: delete
   const mainAction = (row) =>
-        row.payable && data.canPay ? (
-          <IconButton
-            icon={Banknote}
-            label={`Pay ${row.charge}`}
-            size="icon-sm"
-            variant="outline"
-            className="tw:border-green-600/50 tw:text-green-600 tw:hover:bg-green-500/10 tw:hover:text-green-700"
-            onClick={() => setPaying([row])}
-          />
-        ) : row.stage === 'withDirector' && canApprove ? (
-          <span className="tw:flex tw:items-center tw:gap-1">
-            <IconButton
-              icon={busyId === row.id ? LoaderCircle : Check}
-              iconClassName={busyId === row.id ? 'tw:animate-spin' : ''}
-              label={`Approve ${row.charge}`}
-              size="icon-sm"
-              variant="outline"
-              className="tw:border-green-600/50 tw:text-green-600 tw:hover:bg-green-500/10 tw:hover:text-green-700"
-              disabled={Boolean(busyId)}
-              onClick={() => approve([row])}
-            />
-            <IconButton
-              icon={X}
-              label={`Reject ${row.charge}`}
-              size="icon-sm"
-              variant="destructive"
-              disabled={Boolean(busyId)}
-              onClick={() => setRejecting(row)}
-            />
-          </span>
-        ) : recordType === 'console' && row.stage === 'saved' && !data.shipment.isClosed && data.canEdit ? (
-          <IconButton
-            icon={busyId === row.id ? LoaderCircle : Trash2}
-            iconClassName={busyId === row.id ? 'tw:animate-spin' : ''}
-            label="Delete this line"
-            size="icon-sm"
-            className="tw:text-red-600 tw:hover:bg-red-500/10"
-            disabled={busyId === row.id}
-            onClick={() => setDeleting(row)}
-          />
-        ) : null
-
+    row.payable && data.canPay ? (
+      <IconButton
+        icon={Banknote}
+        label={`Pay ${row.charge}`}
+        size="icon-sm"
+        variant="outline"
+        className="tw:border-green-600/50 tw:text-green-600 tw:hover:bg-green-500/10 tw:hover:text-green-700"
+        onClick={() => setPaying([row])}
+      />
+    ) : row.stage === 'withDirector' && canApprove ? (
+      <span className="tw:flex tw:items-center tw:gap-1">
+        <IconButton
+          icon={busyId === row.id ? LoaderCircle : Check}
+          iconClassName={busyId === row.id ? 'tw:animate-spin' : ''}
+          label={`Approve ${row.charge}`}
+          size="icon-sm"
+          variant="outline"
+          className="tw:border-green-600/50 tw:text-green-600 tw:hover:bg-green-500/10 tw:hover:text-green-700"
+          disabled={Boolean(busyId)}
+          onClick={() => approve([row])}
+        />
+        <IconButton
+          icon={X}
+          label={`Reject ${row.charge}`}
+          size="icon-sm"
+          variant="destructive"
+          disabled={Boolean(busyId)}
+          onClick={() => setRejecting(row)}
+        />
+      </span>
+    ) : recordType === 'console' && row.stage === 'saved' && !data.shipment.isClosed && data.canEdit ? (
+      <IconButton
+        icon={busyId === row.id ? LoaderCircle : Trash2}
+        iconClassName={busyId === row.id ? 'tw:animate-spin' : ''}
+        label="Delete this line"
+        size="icon-sm"
+        className="tw:text-red-600 tw:hover:bg-red-500/10"
+        disabled={busyId === row.id}
+        onClick={() => setDeleting(row)}
+      />
+    ) : null
 
   const columns = [
     // tick box, S.No, then Action and the stage, so what waits and its buttons show without scrolling
@@ -951,6 +959,7 @@ function ExpenseLines({ data, recordType, id, onChanged, onDone }) {
       </div>
       <div className="tw:overflow-auto">
         <DataTable
+          phone={{ title: 'charge', badge: 'stage', main: ['amount', 'paymode', 'date', 'receipt'] }}
           columns={columns}
           rows={rows}
           rowClassName={(row) =>

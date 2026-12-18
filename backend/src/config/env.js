@@ -38,12 +38,18 @@ export const env = Object.freeze({
     password: process.env.DB_PASSWORD,
     encrypt: process.env.DB_ENCRYPT === 'true',
   }),
-  // the mailbox that receives the BOE / SB documents; only ever read (modules/customs/mailDocuments)
+  // the mailbox that receives the BOE / SB documents; only ever read (mailDocuments and mailImport)
   documentMail: Object.freeze({
     host: process.env.IMAP_HOST || 'imap.gmail.com',
     port: Number(process.env.IMAP_PORT) || 993,
     user: process.env.CHA_EMAIL,
     password: process.env.CHA_EMAIL_PASSWORD,
+  }),
+  // the customs mails -> jobs (modules/customs/mailImport). Off unless MAIL_IMPORT=1; FROM (yyyy-mm-dd) is only for the
+  // very first run, empty = since the old app's last saved mail
+  mailImport: Object.freeze({
+    isOn: process.env.MAIL_IMPORT === '1',
+    from: process.env.MAIL_IMPORT_FROM || '',
   }),
   // ULIP (government tracking): LDB, ACMES and ICEGATE lookups of one shipment
   ulip: Object.freeze({

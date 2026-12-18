@@ -1,5 +1,7 @@
 import { cn } from '@/lib/utils'
 import { Checkbox } from '@/components/ui/checkbox'
+import { PhoneCards } from '@/components/ui/phone-cards'
+import { useIsPhone } from '@/hooks/useIsPhone'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 // every column reads from the left (figures keep even-width digits so they still line up)
@@ -35,7 +37,8 @@ function CellBox({ maxWidth, children }) {
  * selection: { keys, onToggle(key), onToggleAll() } adds a tick column.
  * rowClassName(row) colours a row (status); onRowContextMenu(row, event) for a right-click menu.
  * onRowClick(row, index, event); onRowHover(row) on mouse enter (start loading what a click opens).
- * On a phone the rows show as cards; mobileCards={false} keeps the grid.
+ * On a phone the rows show as short cards (phone-cards.jsx); mobileCards={false} keeps the grid.
+ * phone: { title, badge, main: [keys], actions: [keys] } picks what a card shows, the other columns wait behind "More".
  */
 function DataTable({
   columns,
@@ -51,11 +54,30 @@ function DataTable({
   selection,
   emptyText = 'No rows',
   stickyHeader = true,
-  mobileCards,
+  mobileCards = true,
+  phone,
   className,
   containerClassName,
 }) {
+  const isPhone = useIsPhone()
   const allTicked = rows.length > 0 && selection?.keys.length === rows.length
+
+  if (isPhone && mobileCards)
+    return (
+      <PhoneCards
+        columns={columns}
+        rows={rows}
+        keyOf={(row, index) => keyOf(row, index, rowKey)}
+        phone={phone}
+        selectedKey={selectedKey}
+        onRowClick={onRowClick}
+        onRowHover={onRowHover}
+        rowClassName={rowClassName}
+        selection={selection}
+        emptyText={emptyText}
+        className={className?.includes('tw:opacity-60') ? 'tw:opacity-60' : undefined}
+      />
+    )
 
   return (
     <Table

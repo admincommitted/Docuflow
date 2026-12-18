@@ -12,6 +12,7 @@
     "db:setup": "node scripts/dbSetup.js",
     "db:pull": "drizzle-kit pull",
     "format": "prettier --write \"src/**/*.js\" \"scripts/**/*.js\"",
+    "mail:check": "node scripts/checkMailReading.js",
     "dev:test-users": "node scripts/createDevTestUsers.js",
     "test:smoke": "node --env-file=.env scripts/apiSmokeTest.js"
   },

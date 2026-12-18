@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Eraser, FileSpreadsheet, FolderOpen, ListFilter, LoaderCircle, RefreshCw, Search } from 'lucide-react'
+import FilterForm, { datesText } from '@/components/common/FilterForm'
 import {
   Badge,
   Button,
@@ -207,7 +208,8 @@ export function ApprovalFilters({ list, statuses, withExpenseBy, sources, dateBy
   }
 
   return (
-    <form
+    <FilterForm
+      summary={datesText(filters.from, filters.to)}
       onSubmit={submit}
       className="tw:flex tw:flex-wrap tw:items-end tw:gap-x-2 tw:gap-y-1.5 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-2 tw:py-1.5"
     >
@@ -219,7 +221,7 @@ export function ApprovalFilters({ list, statuses, withExpenseBy, sources, dateBy
       <FormField label="Status" className="tw:w-32">
         <SelectBox options={statuses} value={filters.status} onValueChange={set('status')} />
       </FormField>
-      <FormField label="Search" className="tw:w-56 tw:max-w-full">
+      <FormField label="Search" className="phone-search tw:w-56 tw:max-w-full">
         <Input
           leftIcon={Search}
           placeholder={isConsole ? 'Shipment, docket, client, MAWB...' : 'BE / SB, job, docket, party...'}
@@ -282,7 +284,7 @@ export function ApprovalFilters({ list, statuses, withExpenseBy, sources, dateBy
           <Eraser /> Clear
         </Button>
       </div>
-    </form>
+    </FilterForm>
   )
 }
 
@@ -292,7 +294,7 @@ const SKELETON_ROWS = 8
  * The table card: count, reload, the rows (one per job) and the pager when there are more than 10. toolbar: buttons
  * next to the count; selection: DataTable's tick column.
  */
-export function ApprovalTable({ list, columns, noun, emptyText, toolbar, selection }) {
+export function ApprovalTable({ list, columns, noun, emptyText, toolbar, selection, phone }) {
   const { result, loading, page, pageSize, setPage, setPageSize, reload } = list
   const [exporting, setExporting] = useState(false)
 
@@ -325,8 +327,8 @@ export function ApprovalTable({ list, columns, noun, emptyText, toolbar, selecti
 
   return (
     <div className="tw:flex tw:min-h-[320px] tw:flex-1 tw:flex-col tw:overflow-hidden tw:rounded-lg tw:border tw:border-border tw:bg-card">
-      <div className="tw:flex tw:items-center tw:gap-2 tw:border-b tw:border-border tw:px-2 tw:py-1.5">
-        <div className="tw:w-56 tw:max-w-full">
+      <div className="tw:flex tw:items-center tw:gap-2 tw:border-b tw:border-border tw:px-2 tw:py-1.5 tw:max-md:flex-wrap">
+        <div className="phone-fill tw:w-56 tw:max-w-full">
           <Input
             leftIcon={ListFilter}
             placeholder="Filter this page"
@@ -373,6 +375,7 @@ export function ApprovalTable({ list, columns, noun, emptyText, toolbar, selecti
           </div>
         ) : (
           <DataTable
+            phone={phone}
             columns={[
               // S.No first, counted across pages
               { key: 'sn', header: 'S.No', align: 'right', cell: (row) => row.sn },

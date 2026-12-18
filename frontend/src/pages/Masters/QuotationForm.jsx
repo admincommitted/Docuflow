@@ -267,14 +267,14 @@ function SlabRows({ slab, onChange }) {
                   <TableCell className={CELL}>
                     <NumberInput
                       value={row.from}
-                      className="tw:w-24"
+                      className="tw:w-24 tw:max-md:w-16"
                       onValueChange={(value) => setRow(index, 'from', value)}
                     />
                   </TableCell>
                   <TableCell className={CELL}>
                     <NumberInput
                       value={row.to}
-                      className="tw:w-24"
+                      className="tw:w-24 tw:max-md:w-16"
                       placeholder={index === slab.rows.length - 1 ? 'and above' : ''}
                       onValueChange={(value) => setRow(index, 'to', value)}
                     />
@@ -282,7 +282,7 @@ function SlabRows({ slab, onChange }) {
                   <TableCell className={CELL}>
                     <NumberInput
                       value={row.amount}
-                      className="tw:w-28"
+                      className="tw:w-28 tw:max-md:w-20"
                       onValueChange={(value) => setRow(index, 'amount', value)}
                     />
                   </TableCell>
@@ -394,7 +394,7 @@ function LinesGrid({ lines, setLines, chargeOptions }) {
 
   return (
     <div className="tw:overflow-auto tw:rounded-lg tw:border tw:border-border">
-      <Table mobileCards={false} className="tw:w-max tw:min-w-full">
+      <Table className="tw:md:w-max tw:md:min-w-full">
         <TableHeader sticky>
           <TableRow className="tw:hover:bg-transparent">
             {LINE_COLUMNS.map(([label, width]) => (
@@ -474,6 +474,8 @@ function LinesGrid({ lines, setLines, chargeOptions }) {
                     checked={line.mandatory}
                     onCheckedChange={(checked) => change(line.key, { mandatory: checked === true })}
                   />
+                  {/* the phone card leaves out the column name of a tick */}
+                  <span className="tw:text-[12px] tw:md:hidden">Mandatory</span>
                 </TableCell>
                 <TableCell className={CELL}>
                   <NumberInput

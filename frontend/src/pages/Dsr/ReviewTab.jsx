@@ -307,6 +307,11 @@ export default function ReviewTab() {
         dateLabel="Created"
       />
       <ListTable
+        phone={{
+          title: 'clientName',
+          badge: 'boeStatus',
+          main: ['jobId', 'boeNo', 'boeDate', 'totalDays', 'lastUpdate'],
+        }}
         list={list}
         columns={columns}
         noun="open DSRs"

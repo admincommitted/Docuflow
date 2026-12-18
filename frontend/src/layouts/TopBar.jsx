@@ -147,7 +147,7 @@ export default function TopBar() {
     <header className="tw:flex tw:h-10 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:border-border tw:bg-card tw:px-2 tw:lg:hidden">
       <IconButton icon={Menu} label="Open menu" onClick={() => setMobileMenuOpen(true)} />
       <span className="tw:text-[14px] tw:font-bold tw:text-foreground">
-        Docu<span className="tw:text-primary">flow</span>
+        <span style={{ color: '#0b7d80' }}>UBIQ</span> <span style={{ color: '#f7941d' }}>360</span>
       </span>
       {canSearchJobs && (
         <IconButton icon={Search} label="Search jobs" className="tw:ml-auto" onClick={() => setJobSearchOpen(true)} />

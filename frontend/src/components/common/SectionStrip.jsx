@@ -31,7 +31,7 @@ export default function SectionStrip({ icon: Icon, title, info, children, classN
           {info && <p className="tw:truncate tw:text-[11px] tw:leading-tight tw:text-muted-foreground">{info}</p>}
         </div>
       </div>
-      {children && <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">{children}</div>}
+      {children && <div className="strip-tools tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">{children}</div>}
     </Tag>
   )
 }

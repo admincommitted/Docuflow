@@ -111,6 +111,7 @@ export default function ClosedTab() {
         dateLabel="Updated"
       />
       <ListTable
+        phone={{ title: 'clientName', badge: 'boeStatus', main: ['jobId', 'boeNo', 'releaseDt', 'totalDays'] }}
         list={list}
         columns={columns}
         noun="closed DSRs"

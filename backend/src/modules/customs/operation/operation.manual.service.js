@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs';
 import { db } from '../../../config/database.js';
 import { emailConfiguration } from '../../../db/schema/index.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../../core/http/index.js';
+import { istText } from '../mailImport/mailDates.js';
 import { RECORD_TYPES } from './operation.constants.js';
 import { fileStamp, safeName, saveUpload } from './operation.files.js';
 
@@ -36,7 +37,7 @@ async function insertShipment(entry) {
     @Invoice_No = ${value('Invoice_No')}, @TOT_ASS_Val = ${value('TOT_ASS_Val')}, @Total_Duty = ${value('Total_Duty')},
     @Country_Of_Origin = ${value('Country_Of_Origin')}, @Port_Of_Loading = ${value('Port_Of_Loading')},
     @ICEGET_Id = ${value('ICEGET_Id')}, @Email_Configuration_Pdf_Url = ${value('Email_Configuration_Pdf_Url') || '#'},
-    @Created = ${new Date()}, @Updated = ${new Date()}, @PKG = ${value('PKG')}, @WT = ${value('WT')},
+    @Created = ${istText()}, @Updated = ${istText()}, @PKG = ${value('PKG')}, @WT = ${value('WT')},
     @Port_Of_Final_Destination = ${value('Port_Of_Final_Destination')}, @Description = ${value('Description')},
     @INV_Value = ${value('INV_Value')}, @FOB_Value = ${value('FOB_Value')}, @HAWB_No = ${value('HAWB_No')},
     @Record_Type = ${value('Record_Type')}, @IGM_No = ${value('IGM_No')}, @IGM_Date = ${value('IGM_Date')},

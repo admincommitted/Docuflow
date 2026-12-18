@@ -83,7 +83,7 @@ export function useServerList(loadPage, defaults, label) {
 }
 
 /** The table card: quick filter on the shown page, count, refresh, optional Excel; the pager under the table. */
-export function WarehouseTable({ list, columns, noun, quickFilterKeys, emptyText, onExport, exporting, extra }) {
+export function WarehouseTable({ list, columns, noun, quickFilterKeys, emptyText, onExport, exporting, extra, phone }) {
   const [quickFilter, setQuickFilter] = useState('')
   const { result, loading, page, pageSize, setPage, setPageSize, reload } = list
 
@@ -102,7 +102,7 @@ export function WarehouseTable({ list, columns, noun, quickFilterKeys, emptyText
   return (
     <div className="tw:flex tw:min-h-[320px] tw:flex-1 tw:flex-col tw:overflow-hidden tw:rounded-lg tw:border tw:border-border tw:bg-card">
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:border-border tw:px-2 tw:py-1.5">
-        <div className="tw:w-56 tw:max-w-full">
+        <div className="phone-fill tw:w-56 tw:max-w-full">
           <Input
             leftIcon={ListFilter}
             placeholder="Filter this page"
@@ -145,6 +145,7 @@ export function WarehouseTable({ list, columns, noun, quickFilterKeys, emptyText
           </div>
         ) : (
           <DataTable
+            phone={phone}
             columns={columns}
             rows={shownRows}
             emptyText={emptyText}

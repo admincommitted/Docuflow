@@ -42,7 +42,7 @@ export default function MainLayout() {
       <Sidebar />
       <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col">
         <TopBar />
-        <main className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:overflow-y-auto tw:p-2.5 tw:md:p-3">
+        <main className="app-page tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:overflow-y-auto tw:p-2.5 tw:md:p-3">
           <div ref={pageRef} className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
             <Suspense fallback={<PageLoader />}>
               <Outlet />

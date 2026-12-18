@@ -123,7 +123,13 @@ export default function AccountsTab({ onChanged }) {
   return (
     <>
       <ApprovalFilters list={list} statuses={STATUSES} dateBys={DATE_BYS} withCharge />
-      <ApprovalTable list={list} columns={columns} noun="jobs" emptyText="No job for these filters" />
+      <ApprovalTable
+        phone={{ title: 'party', badge: 'billState', main: ['beNo', 'beDate', 'toPay', 'paid', 'filedBy'] }}
+        list={list}
+        columns={columns}
+        noun="jobs"
+        emptyText="No job for these filters"
+      />
       <PayDialog
         open={Boolean(paying)}
         lines={paying?.lines || []}

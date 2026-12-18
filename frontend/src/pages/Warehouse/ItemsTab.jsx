@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Eraser, Images, Link2, LoaderCircle, PackageMinus, Search } from 'lucide-react'
+import FilterForm from '@/components/common/FilterForm'
 import { Badge, Button, FormField, Input } from '@/components/ui'
 import { DaysBadge, TextCell } from '../Dsr/dsrList'
 import LinkDialog from './LinkDialog'
@@ -106,11 +107,11 @@ export default function ItemsTab() {
 
   return (
     <>
-      <form
+      <FilterForm
         onSubmit={submit}
         className="tw:flex tw:flex-wrap tw:items-end tw:gap-x-2 tw:gap-y-1.5 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-2 tw:py-1.5"
       >
-        <FormField label="Search" className="tw:w-72 tw:max-w-full">
+        <FormField label="Search" className="phone-search tw:w-72 tw:max-w-full">
           <Input
             leftIcon={Search}
             placeholder="BE / SB, consignee, agent, transporter, vehicle..."
@@ -127,8 +128,9 @@ export default function ItemsTab() {
             <Eraser /> Clear
           </Button>
         </div>
-      </form>
+      </FilterForm>
       <WarehouseTable
+        phone={{ title: 'consignee', badge: 'daysIn', main: ['beNo', 'boxes', 'inDateTime', 'vehicleNo'] }}
         list={list}
         columns={columns}
         noun="inside"

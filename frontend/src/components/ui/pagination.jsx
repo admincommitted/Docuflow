@@ -46,7 +46,10 @@ export function Pagination({
   const lastRow = Math.min(current * pageSize, total)
   const goTo = (number) => {
     const target = Math.min(Math.max(1, number), totalPages)
-    if (target !== current) onPageChange(target)
+    if (target === current) return
+    onPageChange(target)
+    // a phone scrolls the whole page: the new rows start at its top (a computer's list does not scroll <main>)
+    document.querySelector('main.app-page')?.scrollTo({ top: 0 })
   }
 
   const numbers = (around, extraClass) => (
@@ -77,6 +80,7 @@ export function Pagination({
   return (
     <nav
       aria-label="Pages"
+      data-slot="pager"
       className={cn(
         'tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:gap-x-4 tw:gap-y-2 tw:text-[12px] tw:text-muted-foreground',
         className,

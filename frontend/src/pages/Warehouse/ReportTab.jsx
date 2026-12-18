@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Eraser, Eye, LoaderCircle, Search } from 'lucide-react'
+import FilterForm, { datesText } from '@/components/common/FilterForm'
 import { Badge, Button, DateInput, FormField, Input, Segmented } from '@/components/ui'
 import { notify } from '@/components/ui/notify'
 import { today, toYmd } from '@/utils/dates'
@@ -91,7 +92,8 @@ export default function ReportTab() {
 
   return (
     <>
-      <form
+      <FilterForm
+        summary={datesText(filters.from, filters.to)}
         onSubmit={submit}
         className="tw:flex tw:flex-wrap tw:items-end tw:gap-x-2 tw:gap-y-1.5 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-2 tw:py-1.5"
       >
@@ -104,7 +106,7 @@ export default function ReportTab() {
         <FormField label="Type" className="tw:w-36">
           <Segmented options={TYPES} value={filters.type} onValueChange={set('type')} aria-label="Type" />
         </FormField>
-        <FormField label="Search" className="tw:w-56 tw:max-w-full">
+        <FormField label="Search" className="phone-search tw:w-56 tw:max-w-full">
           <Input
             leftIcon={Search}
             placeholder="BE / SB, MAWB, consignee, vehicle..."
@@ -121,8 +123,9 @@ export default function ReportTab() {
             <Eraser /> Clear
           </Button>
         </div>
-      </form>
+      </FilterForm>
       <WarehouseTable
+        phone={{ title: 'consignee', badge: 'supplyType', main: ['beNo', 'boxes', 'inDateTime', 'outDateTime'] }}
         list={list}
         columns={columns}
         noun="rows"

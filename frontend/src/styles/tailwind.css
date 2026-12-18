@@ -335,6 +335,53 @@
   }
 }
 
+/* Phone layout of every page (below the md: width). Lists: components/ui/phone-cards.jsx; filters: common/FilterForm.jsx */
+@layer utilities {
+  @media screen and (max-width: 767.98px) {
+    /* the whole page scrolls, not a small box inside it: the parts around a card list grow with it */
+    .app-page *:has([data-slot="phone-cards"]) {
+      flex: 0 0 auto !important;
+      height: auto !important;
+      min-height: 0 !important;
+      overflow: visible !important;
+    }
+    .app-page *:has(> [data-slot="pager"]) {
+      position: sticky;
+      bottom: -10px;
+      z-index: 5;
+      background: var(--card);
+    }
+    .phone-value { overflow-wrap: anywhere; white-space: normal !important; }
+    .phone-value * { max-width: 100% !important; }
+    .phone-value :is(span, div, button) { white-space: normal !important; text-align: left; }
+    /* icons big enough for a finger */
+    :is(.phone-actions, [data-slot="phone-card"]) [data-slot="button"][data-size^="icon"] { width: 32px !important; height: 32px !important; }
+
+    /* tabs that do not fit scroll sideways by themselves, the page never does */
+    .strip-tools { width: 100%; }
+    .strip-tools > a[href*="view="] { gap: 4px !important; padding: 0 6px !important; font-size: 11px !important; }
+    [data-slot="tabs"] { min-width: 0; max-width: 100%; }
+    [data-slot="tabs-list"] { max-width: 100%; justify-content: flex-start !important; overflow-x: auto; scrollbar-width: none !important; }
+    [data-slot="tabs-trigger"] { flex-shrink: 0; }
+
+    .phone-fill { flex: 1 1 130px; width: auto !important; min-width: 0; }
+
+    .filter-form { align-items: center !important; gap: 6px !important; }
+    .filter-form > * { order: 5; flex: 1 1 calc(50% - 6px); width: auto !important; min-width: 0; max-width: none !important; margin: 0 !important; }
+    .filter-form > * [data-slot="select-trigger"] { width: 100% !important; }
+    .filter-form:not([data-open]) > *:not(.phone-search, .phone-keep, .phone-toggle, .phone-summary, button[type="submit"], :has(> button[type="submit"])) { display: none !important; }
+    .filter-form > .phone-keep { order: 0; flex-basis: 100%; }
+    .filter-form > .phone-search { order: 1; flex: 1 1 110px; }
+    .filter-form > .phone-search > label { display: none !important; }
+    .filter-form > :is(button[type="submit"], :has(> button[type="submit"])) { order: 2; flex: 0 0 auto; }
+    .filter-form > .phone-toggle { order: 3; flex: 0 0 auto; }
+    .filter-form > .phone-summary { order: 4; flex: 1 1 auto; }
+    .filter-form:not([data-open]) > :has(> button[type="submit"]) > button:not([type="submit"]) { display: none !important; }
+    .filter-form > .phone-tools { flex-wrap: wrap; flex-basis: 100%; }
+    .phone-modes { width: 100% !important; justify-content: space-between; }
+  }
+}
+
 /* slim rounded scrollbars in the theme colour */
 * {
   scrollbar-width: thin;

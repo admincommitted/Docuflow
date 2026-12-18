@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Tabs as TabsPrimitive } from 'radix-ui'
 import { cn } from '@/lib/utils'
 
@@ -8,8 +9,17 @@ function Tabs({ className, ...props }) {
 }
 
 function TabsList({ className, ...props }) {
+  const ref = useRef(null)
+  // a list too wide for a phone scrolls sideways: keep the open tab in sight (the page itself does not move)
+  useEffect(() => {
+    const list = ref.current
+    const open = list?.querySelector('[data-state="active"]')
+    if (!open || list.scrollWidth <= list.clientWidth) return
+    list.scrollLeft = open.offsetLeft - list.offsetLeft - (list.clientWidth - open.offsetWidth) / 2
+  })
   return (
     <TabsPrimitive.List
+      ref={ref}
       data-slot="tabs-list"
       className={cn(
         'tw:inline-flex tw:h-8 tw:w-fit tw:items-center tw:gap-0.5 tw:rounded-md tw:border tw:border-input tw:bg-muted tw:p-0.5 tw:text-foreground',

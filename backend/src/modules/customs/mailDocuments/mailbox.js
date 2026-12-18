@@ -17,7 +17,8 @@ let inUse = 0;
 
 export const isMailConfigured = () => Boolean(env.documentMail.user && env.documentMail.password);
 
-async function open() {
+/** A connection that is not opened yet. The error object is never logged: it can hold the login command. */
+export function createMailClient(options) {
   const { host, port, user, password } = env.documentMail;
   const client = new ImapFlow({
     host,
@@ -25,24 +26,33 @@ async function open() {
     secure: true,
     auth: { user, pass: password },
     logger: false,
-    disableAutoIdle: true,
     connectionTimeout: 15000,
     greetingTimeout: 10000,
-    socketTimeout: 60000,
+    ...options,
   });
-  // a dropped connection is opened again by the next request; without a listener it would stop the server
+  // without a listener a dropped connection would stop the server
   client.on('error', () => {});
+  return client;
+}
+
+/** Gmail's All Mail, else INBOX and the folders the old app moves mails to. */
+export async function documentFolders(client) {
+  const boxes = await client.list();
+  const allMail = boxes.find((box) => box.specialUse === '\\All');
+  return allMail ? [allMail.path] : boxes.filter((box) => OLD_APP_FOLDERS.includes(box.path)).map((box) => box.path);
+}
+
+export const isGmailClient = (client) => client.capabilities.has('X-GM-EXT-1');
+
+// a dropped connection is opened again by the next request
+async function open() {
+  const client = createMailClient({ disableAutoIdle: true, socketTimeout: 60000 });
   client.on('close', () => {
     if (session?.client === client) session = null;
   });
   await client.connect();
 
-  const boxes = await client.list();
-  const allMail = boxes.find((box) => box.specialUse === '\\All');
-  const folders = allMail
-    ? [allMail.path]
-    : boxes.filter((box) => OLD_APP_FOLDERS.includes(box.path)).map((box) => box.path);
-  return { client, folders, isGmail: client.capabilities.has('X-GM-EXT-1') };
+  return { client, folders: await documentFolders(client), isGmail: isGmailClient(client) };
 }
 
 function connect() {

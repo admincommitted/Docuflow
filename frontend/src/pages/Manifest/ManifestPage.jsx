@@ -16,6 +16,7 @@ import {
   Upload,
 } from 'lucide-react'
 import SectionStrip from '@/components/common/SectionStrip'
+import FilterForm, { datesText } from '@/components/common/FilterForm'
 import {
   Badge,
   Button,
@@ -306,7 +307,8 @@ export default function ManifestPage() {
         </Hint>
       </SectionStrip>
 
-      <form
+      <FilterForm
+        summary={datesText(filters.from, filters.to)}
         onSubmit={submit}
         className="tw:flex tw:flex-wrap tw:items-end tw:gap-x-2 tw:gap-y-1.5 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-2 tw:py-1.5"
       >
@@ -316,7 +318,7 @@ export default function ManifestPage() {
         <FormField label="To" className="tw:w-28">
           <DateInput value={filters.to} onValueChange={setFilter('to')} minDate={filters.from || undefined} />
         </FormField>
-        <FormField label="Search" className="tw:w-64 tw:max-w-full">
+        <FormField label="Search" className="phone-search tw:w-64 tw:max-w-full">
           <Input
             leftIcon={Search}
             placeholder="MAWB, house no, AWB, consignee, shipper"
@@ -336,11 +338,11 @@ export default function ManifestPage() {
             <Eraser /> Clear
           </Button>
         </div>
-      </form>
+      </FilterForm>
 
       <div className="tw:flex tw:min-h-[320px] tw:flex-1 tw:flex-col tw:overflow-hidden tw:rounded-lg tw:border tw:border-border tw:bg-card">
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:border-border tw:px-2 tw:py-1.5">
-          <div className="tw:w-56 tw:max-w-full">
+          <div className="phone-fill tw:w-56 tw:max-w-full">
             <Input
               leftIcon={ListFilter}
               placeholder="Filter this page"
@@ -372,6 +374,7 @@ export default function ManifestPage() {
             <TableSkeleton />
           ) : (
             <DataTable
+              phone={{ title: 'mawbNo', badge: 'houses', main: ['flightNo', 'flightDate', 'pkgs', 'onHold'] }}
               columns={columns}
               rows={shown}
               rowKey="mawbNo"

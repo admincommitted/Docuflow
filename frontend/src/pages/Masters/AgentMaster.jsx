@@ -591,7 +591,7 @@ function KycPanel({ agent, onChanged }) {
       )}
       <div className="tw:overflow-auto tw:rounded-lg tw:border tw:border-border">
         {details ? (
-          <DataTable columns={columns} rows={details.kycFiles} emptyText="No KYC file yet" mobileCards={false} />
+          <DataTable columns={columns} rows={details.kycFiles} emptyText="No KYC file yet" />
         ) : (
           <ListSkeleton />
         )}

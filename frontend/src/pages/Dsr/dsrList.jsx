@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Eraser, FileSpreadsheet, Flag, ListFilter, LoaderCircle, RefreshCw, Search } from 'lucide-react'
+import FilterForm, { datesText } from '@/components/common/FilterForm'
 import {
   Badge,
   Button,
@@ -223,14 +224,15 @@ export function DsrFilterForm({ filters, setFilters, onSearch, onClear, loading,
   }
 
   return (
-    <form
+    <FilterForm
+      summary={datesText(filters.from, filters.to)}
       onSubmit={submit}
       className="tw:flex tw:flex-wrap tw:items-end tw:gap-x-2 tw:gap-y-1.5 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-2 tw:py-1.5"
     >
       <FormField label="Search in" className="tw:w-36">
         <SelectBox options={SEARCH_IN_OPTIONS} value={filters.searchIn} onValueChange={set('searchIn')} />
       </FormField>
-      <FormField label="Search" className="tw:w-52 tw:max-w-full">
+      <FormField label="Search" className="phone-search tw:w-52 tw:max-w-full">
         <Input
           leftIcon={Search}
           placeholder="Job, BE / SB, MAWB, HAWB..."
@@ -293,7 +295,7 @@ export function DsrFilterForm({ filters, setFilters, onSearch, onClear, loading,
           <Eraser /> Clear
         </Button>
       </div>
-    </form>
+    </FilterForm>
   )
 }
 
@@ -303,7 +305,7 @@ const SKELETON_ROWS = 10
  * The table card: quick filter on the shown page, count, refresh, Excel; the pager under the table.
  * actions: extra toolbar items after the count; selection: tick column (DataTable selection).
  */
-export function ListTable({ list, columns, noun, quickFilterKeys, emptyText, actions, selection }) {
+export function ListTable({ list, columns, noun, quickFilterKeys, emptyText, actions, selection, phone }) {
   const [quickFilter, setQuickFilter] = useState('')
   const { result, loading, page, pageSize, setPage, setPageSize, reload, exportExcel, exporting } = list
   // a text search is counted up to 1000 ("1000+"): while the pages are full the pager offers one page more
@@ -329,7 +331,7 @@ export function ListTable({ list, columns, noun, quickFilterKeys, emptyText, act
   return (
     <div className="tw:flex tw:min-h-[320px] tw:flex-1 tw:flex-col tw:overflow-hidden tw:rounded-lg tw:border tw:border-border tw:bg-card">
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:border-border tw:px-2 tw:py-1.5">
-        <div className="tw:w-56 tw:max-w-full">
+        <div className="phone-fill tw:w-56 tw:max-w-full">
           <Input
             leftIcon={ListFilter}
             placeholder="Filter this page"
@@ -378,6 +380,7 @@ export function ListTable({ list, columns, noun, quickFilterKeys, emptyText, act
           </div>
         ) : (
           <DataTable
+            phone={phone}
             columns={columns}
             rows={shownRows}
             emptyText={emptyText}

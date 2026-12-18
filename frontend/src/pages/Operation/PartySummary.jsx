@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react'
 import { AlarmClock, FileWarning } from 'lucide-react'
-import { Badge, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Skeleton } from '@/components/ui'
+import {
+  Badge,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Skeleton,
+  Table,
+} from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { errorMessage } from '@/utils/axiosInstance'
 import { fetchPartySummary, prefetchJobSummary } from './operationApi'
@@ -60,7 +69,7 @@ export default function PartySummary({ name, onClose, onOpenJob }) {
           )}
           {data && (
             <>
-              <table className="tw:w-full tw:border-collapse tw:text-[12px]">
+              <Table containerClassName="tw:shrink-0">
                 <thead>
                   <tr className="tw:border-b tw:border-border tw:text-muted-foreground">
                     <th className="tw:py-1 tw:text-left tw:font-medium">Type</th>
@@ -103,7 +112,7 @@ export default function PartySummary({ name, onClose, onOpenJob }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
 
               <div>
                 <h3 className="tw:m-0 tw:mb-1 tw:text-[11px] tw:font-semibold tw:text-muted-foreground tw:uppercase">
@@ -124,8 +133,12 @@ export default function PartySummary({ name, onClose, onOpenJob }) {
                             {TYPE_LABEL[job.recordType]}
                           </Badge>
                           <span className="tw:w-20 tw:font-semibold">{job.beNo || '—'}</span>
-                          <span className="tw:w-20 tw:text-muted-foreground">{job.beDate}</span>
-                          <span className="tw:w-16 tw:truncate tw:text-muted-foreground">{job.portCode}</span>
+                          <span className="tw:w-20 tw:shrink-0 tw:whitespace-nowrap tw:text-muted-foreground">
+                            {job.beDate}
+                          </span>
+                          <span className="tw:w-16 tw:truncate tw:text-muted-foreground tw:max-md:hidden">
+                            {job.portCode}
+                          </span>
                           <span className="tw:flex tw:flex-1 tw:items-center tw:justify-end tw:gap-1">
                             {job.delay && (
                               <span

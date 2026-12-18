@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Eraser, Layers, LoaderCircle, ReceiptText, Search, Send, SquareMinus, SquarePlus } from 'lucide-react'
+import FilterForm, { datesText } from '@/components/common/FilterForm'
 import {
   Badge,
   Button,
@@ -87,7 +88,8 @@ function BillingFilters({ list, options }) {
     search(filters)
   }
   return (
-    <form
+    <FilterForm
+      summary={datesText(filters.from, filters.to)}
       onSubmit={submit}
       className="tw:flex tw:flex-wrap tw:items-end tw:gap-x-2 tw:gap-y-1.5 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-2 tw:py-1.5"
     >
@@ -130,7 +132,7 @@ function BillingFilters({ list, options }) {
           placeholder="All parties"
         />
       </FormField>
-      <FormField label="Search" className="tw:w-52 tw:max-w-full">
+      <FormField label="Search" className="phone-search tw:w-52 tw:max-w-full">
         <Input
           leftIcon={Search}
           placeholder="BE / SB, job, docket, bill no..."
@@ -147,7 +149,7 @@ function BillingFilters({ list, options }) {
           <Eraser /> Clear
         </Button>
       </div>
-    </form>
+    </FilterForm>
   )
 }
 
@@ -450,6 +452,7 @@ export default function BillingTab({ onChanged }) {
         className="tw:max-w-4xl"
       />
       <ApprovalTable
+        phone={{ title: 'party', badge: 'chip', main: ['beNo', 'beDate', 'paid', 'billNo', 'sentAt'] }}
         list={list}
         columns={columns}
         noun="jobs"

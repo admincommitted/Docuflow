@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import SectionStrip from '@/components/common/SectionStrip'
+import FilterForm, { datesText } from '@/components/common/FilterForm'
 import {
   Badge,
   Button,
@@ -77,6 +78,12 @@ import {
   SHIPMENT_TYPE_OPTIONS,
 } from './operationConfig'
 
+// a shipment on a phone; every other column waits behind "More"
+const PHONE_CARD = {
+  title: 'partyName',
+  badge: 'status',
+  main: ['beNo', 'beDate', 'jobId', 'packages', 'boe', 'expense', 'currentLocation'],
+}
 const DEFAULT_PAGE_SIZE = 50
 const MIN_SEARCH_LENGTH = 3
 
@@ -719,15 +726,15 @@ function OperationList({ type, view, hasJobs, focusJob }) {
   const modeLabel = config.modes.find((mode) => mode.value === filters.mode)?.listTitle
 
   const modeTabs = (
-    <Tabs value={filters.mode} onValueChange={changeMode}>
-      <TabsList>
+    <Tabs value={filters.mode} onValueChange={changeMode} className="phone-keep">
+      <TabsList className="phone-modes">
         {config.modes.map(({ value, label, icon: Icon, hint }) => (
           // the tooltip sits inside the trigger: on the trigger itself its data-state would hide the active tab
           <TabsTrigger key={value} value={value} aria-label={label}>
             <Hint text={hint} side="bottom">
               <span className="tw:inline-flex tw:items-center tw:gap-1.5">
                 <Icon />
-                <span className="tw:hidden tw:sm:inline">{label}</span>
+                <span className={cn('tw:sm:inline', value !== filters.mode && 'tw:hidden')}>{label}</span>
               </span>
             </Hint>
           </TabsTrigger>
@@ -753,7 +760,11 @@ function OperationList({ type, view, hasJobs, focusJob }) {
   return (
     <div className="tw:flex tw:min-h-0 tw:w-full tw:flex-1 tw:flex-col tw:gap-2">
       {strip}
-      <form onSubmit={submit} className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">
+      <FilterForm
+        summary={usesDates && datesText(filters.from, filters.to)}
+        onSubmit={submit}
+        className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5"
+      >
         {modeTabs}
 
         {usesDates && (
@@ -811,7 +822,7 @@ function OperationList({ type, view, hasJobs, focusJob }) {
 
         {!['today', 'pending'].includes(filters.mode) && (
           <>
-            <div className="tw:w-52 tw:max-w-full">
+            <div className="phone-search tw:w-52 tw:max-w-full">
               <Input
                 leftIcon={Search}
                 placeholder={
@@ -828,7 +839,7 @@ function OperationList({ type, view, hasJobs, focusJob }) {
           </>
         )}
 
-        <div className="tw:ml-auto tw:flex tw:items-center tw:gap-1">
+        <div className="phone-tools tw:ml-auto tw:flex tw:items-center tw:gap-1">
           <IconButton
             icon={RefreshCw}
             label="Reload"
@@ -910,11 +921,11 @@ function OperationList({ type, view, hasJobs, focusJob }) {
             </span>
           </Hint>
         </div>
-      </form>
+      </FilterForm>
 
       <div className="tw:flex tw:min-h-[320px] tw:flex-1 tw:flex-col tw:overflow-hidden tw:rounded-lg tw:border tw:border-border tw:bg-card">
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:border-border tw:px-2 tw:py-1.5">
-          <div className="tw:w-56 tw:max-w-full">
+          <div className="phone-fill tw:w-56 tw:max-w-full">
             <Input
               leftIcon={ListFilter}
               placeholder="Filter these rows"
@@ -1005,6 +1016,7 @@ function OperationList({ type, view, hasJobs, focusJob }) {
             <TableSkeleton />
           ) : (
             <DataTable
+              phone={PHONE_CARD}
               columns={columns}
               rows={pageRows}
               selectedKey={drawer?.id}

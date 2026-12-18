@@ -141,6 +141,7 @@ export function MasterTable({
   emptyText = 'Nothing here yet',
   statusFilter = true,
   bulkActive,
+  phone,
 }) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('all')
@@ -174,7 +175,7 @@ export function MasterTable({
   return (
     <div className="tw:flex tw:min-h-[320px] tw:flex-1 tw:flex-col tw:overflow-hidden tw:rounded-lg tw:border tw:border-border tw:bg-card">
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:border-border tw:px-2 tw:py-1.5">
-        <div className="tw:w-60 tw:max-w-full">
+        <div className="phone-fill tw:w-60 tw:max-w-full">
           <Input
             leftIcon={Search}
             placeholder={placeholder}
@@ -224,6 +225,7 @@ export function MasterTable({
           </div>
         ) : (
           <DataTable
+            phone={phone}
             columns={tableColumns}
             rows={pageRows}
             emptyText={emptyText}

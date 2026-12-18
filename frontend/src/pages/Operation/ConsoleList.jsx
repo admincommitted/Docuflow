@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Eraser, FileSpreadsheet, LoaderCircle, Pencil, Plus, RefreshCw, Search, Upload } from 'lucide-react'
+import FilterForm, { datesText } from '@/components/common/FilterForm'
 import {
   Badge,
   Button,
@@ -243,7 +244,11 @@ export default function ConsoleList({ modeTabs }) {
 
   return (
     <>
-      <form onSubmit={submit} className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">
+      <FilterForm
+        summary={datesText(filters.from, filters.to)}
+        onSubmit={submit}
+        className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5"
+      >
         {modeTabs}
         <div className="tw:w-44">
           <Segmented options={STATUS_OPTIONS} value={filters.status} onValueChange={changeStatus} aria-label="Status" />
@@ -258,7 +263,7 @@ export default function ConsoleList({ modeTabs }) {
             <DateInput value={filters.to} onValueChange={setFilter('to')} minDate={filters.from || undefined} />
           </div>
         </Hint>
-        <div className="tw:w-60 tw:max-w-full">
+        <div className="phone-search tw:w-60 tw:max-w-full">
           <Input
             leftIcon={Search}
             placeholder="MAWB, HAWB, party, docket, shipment no"
@@ -273,7 +278,7 @@ export default function ConsoleList({ modeTabs }) {
           <Eraser /> Clear
         </Button>
 
-        <div className="tw:ml-auto tw:flex tw:items-center tw:gap-1">
+        <div className="phone-tools tw:ml-auto tw:flex tw:items-center tw:gap-1">
           <IconButton
             icon={RefreshCw}
             label="Reload"
@@ -296,7 +301,7 @@ export default function ConsoleList({ modeTabs }) {
             </span>
           </Hint>
         </div>
-      </form>
+      </FilterForm>
 
       <div className="tw:flex tw:min-h-[320px] tw:flex-1 tw:flex-col tw:overflow-hidden tw:rounded-lg tw:border tw:border-border tw:bg-card">
         <div className="tw:flex tw:items-center tw:gap-2 tw:border-b tw:border-border tw:px-2 tw:py-1.5">
@@ -312,6 +317,11 @@ export default function ConsoleList({ modeTabs }) {
             <TableSkeleton />
           ) : (
             <DataTable
+              phone={{
+                title: 'partyName',
+                badge: 'consoleType',
+                main: ['beNo', 'beDate', 'mawbNo', 'docketNo', 'expense', 'docs'],
+              }}
               columns={columns}
               rows={result.rows}
               rowClassName={(row) => (row.isClosed ? 'tw:bg-emerald-50 tw:dark:bg-emerald-500/10' : undefined)}
