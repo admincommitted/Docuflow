@@ -21,13 +21,15 @@ import StackScreen from '../../../../components/StackScreen'
 import ReasonDialog from '../../../../components/ReasonDialog'
 import { Badge, ErrorBox, Loading } from '../../../../components/bits'
 import { Button, Card, ConfirmDialog, Field, HeaderButton, SectionTitle } from '../../../../components/ui'
-import { kindOf, receiptPath, workApi, workFileQuery } from '../../../../api/work'
+import { receiptPath, workApi, workFileQuery } from '../../../../api/work'
 import { openDocument } from '../../../../api/docs'
 import { summaryQuery } from '../../../../api/jobs'
 import ExpenseLine from '../../../../components/ExpenseLine'
 import FilePicker from '../../../../components/FilePicker'
 import { useTheme } from '../../../../theme/ThemeProvider'
 import { dmy } from '../../../../lib/dates'
+
+const PAGE_TITLES = { expenses: 'Expense Approval', bills: 'Bill Approval', accounts: 'Expense Payment', billing: 'Billing' }
 
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 const sum = (lines) => lines.reduce((total, line) => total + (Number(line.amount) || 0), 0)
@@ -55,7 +57,6 @@ export default function WorkJob() {
   const { kind, type, id } = useLocalSearchParams()
   const { colors } = useTheme()
   const queryClient = useQueryClient()
-  const config = kindOf(kind)
   const query = useQuery(workFileQuery(type, id))
   const data = query.data
   const [notice, setNotice] = useState(null)
@@ -123,8 +124,8 @@ export default function WorkJob() {
 
   return (
     <StackScreen
-      title={shipment ? `${label} ${shipment.beNo}` : `${label} job`}
-      subtitle={shipment ? `${config?.label ?? ''} · ${shipment.partyName || ''}` : config?.label}
+      title={PAGE_TITLES[kind] ?? 'Work'}
+      subtitle={shipment ? [`${label} ${shipment.beNo}`, shipment.partyName].filter(Boolean).join(' · ') : ''}
       right={<HeaderButton icon={Package} label="Open the job" onPress={() => router.push(`/job/${type}/${id}`)} />}
       refreshing={query.isRefetching}
       onRefresh={() => query.refetch()}

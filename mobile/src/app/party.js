@@ -30,7 +30,7 @@ export default function PartyScreen() {
   const data = query.data
 
   return (
-    <StackScreen title={name} titleLines={3} subtitle={data ? `Last ${data.days} days, since ${data.from}` : 'Party summary'}>
+    <StackScreen title="Party Summary" subtitle={data ? `${name}\nLast ${data.days} days, since ${data.from}` : name} subtitleLines={4}>
       {query.isLoading ? (
         <Loading kind="detail" />
       ) : query.error ? (

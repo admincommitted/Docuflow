@@ -81,7 +81,8 @@ export default function WarehouseItemScreen() {
   const form = values ?? (data ? outValuesOf(data) : null)
   const change = (patch) => setValues((current) => ({ ...(current ?? outValuesOf(data)), ...patch }))
 
-  const title = data ? (data.isLinked ? `BE / SB ${data.beNo}` : `Manual #${data.id}`) : 'Warehouse'
+  const title = 'Warehouse Entry'
+  const entryNo = data ? (data.isLinked ? `BE / SB ${data.beNo}` : `Manual #${data.id}`) : null
   const days = data?.daysIn ?? 0
   const missing = form ? transportMissing(form) : []
   const outTooEarly = form && data?.inDateTime && form.dateTime < data.inDateTime
@@ -110,7 +111,7 @@ export default function WarehouseItemScreen() {
 
   if (done) {
     return (
-      <StackScreen title={title}>
+      <StackScreen title={title} subtitle={entryNo}>
         <Card className="mt-3 items-center py-6">
           <CircleCheck size={36} color="#16a34a" />
           <Text className="mt-2 text-base font-bold">Stock out saved</Text>
@@ -126,7 +127,7 @@ export default function WarehouseItemScreen() {
   return (
     <StackScreen
       title={title}
-      subtitle={data ? [data.consigneeShipper, data.isLinked ? dmy(data.beDate) : null].filter(Boolean).join(' · ') : ''}
+      subtitle={data ? [entryNo, data.isLinked ? dmy(data.beDate) : null, data.consigneeShipper].filter(Boolean).join(' · ') : ''}
       refreshing={item.isRefetching}
       onRefresh={() => item.refetch()}
     >

@@ -1,6 +1,6 @@
 # Builds the Ubiq 360 Android app on this laptop.
-# Usage:  .\build-apk.ps1                       (office API, http://192.168.1.211:5002) -> dist\ubiq360.apk
-#         .\build-apk.ps1 -ApiUrl http://x:5002 (another server)
+# Usage:  .\build-apk.ps1                       (public API, http://125.63.69.36:5002) -> dist\ubiq360.apk
+#         .\build-apk.ps1 -ApiUrl http://192.168.1.211:5002 (office Wi-Fi only)
 #         .\build-apk.ps1 -Bundle               Play Store upload -> dist\ubiq360.aab (64 + 32 bit phones)
 # The APK is 64-bit phones only (arm64, every phone of the last ~8 years). Play needs the upload key's settings file
 # (see plugins/withReleaseSigning.js); without it the build is signed with the debug key and Play refuses it.
@@ -8,7 +8,7 @@
 # Why the copy: Windows stops at 260-character paths, and the C++ parts (reanimated) go past it when built
 # from D:\Commited\docuflow\mobile. Gradle always uses the real folder path (a subst drive letter does not help),
 # so the app is mirrored to a short folder and built there. Only changed files are copied after the first run.
-param([string]$ApiUrl = 'http://192.168.1.211:5002', [string]$BuildDir = 'D:\dfb', [switch]$Bundle)
+param([string]$ApiUrl = 'http://125.63.69.36:5002', [string]$BuildDir = 'D:\dfb', [switch]$Bundle)
 
 $env:JAVA_HOME = 'D:\Android\jdk17'
 $env:ANDROID_HOME = 'D:\Android\sdk'

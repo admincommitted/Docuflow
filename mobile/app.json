@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Ubiq 360",
-    "slug": "ubiq360",
+    "slug": "ubiq-360",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -9,7 +9,13 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.committedcargo.ubiq360",
-      "buildNumber": "1"
+      "buildNumber": "1",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -83,6 +89,17 @@
     },
     "description": "Ubiq 360 by Committed Cargo Care Limited: customs clearance and freight jobs, documents, approvals, DSR and warehouse.",
     "backgroundColor": "#ffffff",
-    "primaryColor": "#026d70"
+    "primaryColor": "#026d70",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "427e7f8e-3fca-4fb7-a3b2-173e39c224a3"
+      }
+    },
+    "owner": "ashishpal2766s-team"
   }
 }

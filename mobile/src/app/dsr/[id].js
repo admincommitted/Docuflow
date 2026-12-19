@@ -112,8 +112,8 @@ export default function DsrDetail() {
 
   return (
     <StackScreen
-      title={dsr ? `${label} ${dsr.boeNo || dsr.jobId}` : 'DSR'}
-      subtitle={dsr ? [dsr.importer, dmy(dsr.boeDate)].filter(Boolean).join(' · ') : ''}
+      title="DSR Status & History"
+      subtitle={dsr ? [`${label} ${dsr.boeNo || dsr.jobId}`, dmy(dsr.boeDate), dsr.importer].filter(Boolean).join(' · ') : ''}
       refreshing={query.isRefetching}
       onRefresh={() => query.refetch()}
     >

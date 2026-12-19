@@ -88,8 +88,8 @@ export default function JobTracker() {
 
   return (
     <StackScreen
-      title={job ? `${label} ${job.beNo}` : `${label} job`}
-      subtitle={job ? [dmy(job.beDate), job.mode, type === 'export' ? 'Export' : 'Import'].filter(Boolean).join(' · ') : ''}
+      title="Job Details"
+      subtitle={job ? [`${label} ${job.beNo}`, dmy(job.beDate), job.mode, type === 'export' ? 'Export' : 'Import'].filter(Boolean).join(' · ') : ''}
       right={job ? <HeaderButton icon={Share2} label="Share" onPress={share} /> : null}
       refreshing={query.isRefetching}
       onRefresh={() => query.refetch()}

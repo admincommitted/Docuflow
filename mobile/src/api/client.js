@@ -11,7 +11,7 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-const NO_CONNECTION = 'Ubiq 360 could not be reached. Check that the phone is on the office Wi-Fi.'
+const NO_CONNECTION = 'Ubiq 360 could not be reached. Check the internet on the phone and try again.'
 
 // answers come as { success, data, message }; errors as plain words the user can act on
 api.interceptors.response.use(

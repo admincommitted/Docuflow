@@ -126,8 +126,8 @@ export default function ExpenseScreen() {
   const label = type === 'export' ? 'SB' : 'BE'
   return (
     <StackScreen
-      title={job ? `${label} ${job.beNo}` : 'Expenses'}
-      subtitle={job ? `Expenses · ${job.partyName}` : 'Expenses'}
+      title="Expense Filling"
+      subtitle={job ? [`${label} ${job.beNo}`, job.partyName].filter(Boolean).join(' · ') : ''}
       right={<HeaderButton icon={Package} label="Open the job" onPress={() => router.push(`/job/${type}/${id}`)} />}
       refreshing={query.isRefetching}
       onRefresh={() => query.refetch()}
