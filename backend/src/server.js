@@ -7,6 +7,7 @@ import { warmDashboardCache } from './modules/dashboard/dashboard.service.js';
 import { startMailImport, stopMailImport } from './modules/customs/mailImport/mailWatcher.js';
 import { warmDocsIndex } from './modules/customs/operation/operation.docsIndex.js';
 import { warmJobIndex } from './modules/customs/operation/operation.jobIndex.js';
+import { warmQuotationPorts } from './modules/masters/quotation.service.js';
 
 const WARM_DELAY_MS = 3000;
 const RETRY_MS = 15000; // SQL Server can start later than PM2 when the PC switches on
@@ -23,7 +24,7 @@ async function connectDatabase() {
     if (!setupDone) setupDone = (await runDbSetup()).ok;
     warmDashboardCache();
     // the in-memory lists behind the job search, party summary and missing-documents badge, after the dashboard
-    setTimeout(() => warmJobIndex().finally(() => warmDocsIndex()), WARM_DELAY_MS);
+    setTimeout(() => warmJobIndex().finally(() => warmDocsIndex()).finally(() => warmQuotationPorts()), WARM_DELAY_MS);
     startMailImport();
   } catch (error) {
     console.warn(`[DB] Not connected (${databaseLabel()}): ${error.message}. Trying again in ${RETRY_MS / 1000} s.`);

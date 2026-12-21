@@ -48,6 +48,8 @@ export default function FilterSheet({
   onApply,
   onReset,
   applyHint,
+  applyLabel = "Apply",
+  applyLoading,
   children,
 }) {
   const insets = useSafeAreaInsets();
@@ -88,7 +90,8 @@ export default function FilterSheet({
       </ScrollView>
       <View className="px-4 pt-2">
         <Button
-          title="Apply"
+          title={applyLabel}
+          loading={applyLoading}
           onPress={onApply}
           disabled={Boolean(applyHint)}
           disabledHint={applyHint}

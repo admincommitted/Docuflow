@@ -78,12 +78,13 @@ async function photosToPdf(assets) {
  * The one file the server takes: a PDF as it is, one photo made smaller, several photos joined into one PDF (a scan).
  * Answers null for an empty list. The web preview sends its file as picked.
  */
-export async function oneFileOf(files) {
+export async function oneFileOf(files, { pdf = false } = {}) {
   if (!files?.length) return null
   const [first] = files
   if (Platform.OS === 'web' || (files.length === 1 && isPdf(first))) return first
   try {
-    if (files.length === 1) {
+    // pdf: the server takes only a PDF (a bill), so even one photo becomes a one-page PDF
+    if (files.length === 1 && !pdf) {
       const photo = await compressed(first)
       return { uri: photo.uri, name: 'photo.jpg', mimeType: 'image/jpeg' }
     }

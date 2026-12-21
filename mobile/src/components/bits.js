@@ -157,13 +157,16 @@ const SKELETONS = {
 
 /** Loading placeholder: a skeleton shaped like what is coming (cards, detail, rows, tiles, chart). */
 /** Small label / value cells in rows of three; empty values are left out. A third item 'wide' / 'full' gives long values 2/3 or the whole row. */
-export function Facts({ items, className = '' }) {
+/** label / value pairs in a grid; auto = each as wide as its text, packed in rows (only 'full' takes a whole row) */
+export function Facts({ items, className = '', auto = false }) {
   const shown = items.filter(([, value]) => value != null && value !== '')
   if (!shown.length) return null
+  const width = (size) =>
+    size === 'full' ? 'w-full' : auto ? 'max-w-full' : size === 'wide' ? 'w-2/3 pr-2' : 'w-1/3 pr-2'
   return (
-    <View className={`flex-row flex-wrap gap-y-2 ${className}`}>
+    <View className={`flex-row flex-wrap ${auto ? 'gap-y-1.5' : 'gap-y-2'} ${className}`}>
       {shown.map(([label, value, size]) => (
-        <View key={label} className={`${size === 'full' ? 'w-full' : size === 'wide' ? 'w-2/3' : 'w-1/3'} pr-2`}>
+        <View key={label} className={width(size)} style={auto && size !== 'full' ? { marginRight: 18 } : undefined}>
           <Text className="text-[10px] font-medium uppercase tracking-wide text-muted" numberOfLines={1}>
             {label}
           </Text>

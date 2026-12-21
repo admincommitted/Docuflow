@@ -28,14 +28,28 @@ const jobValuesOf = (job) => ({
 
 export const createApi = {
   /** line: { chargeId, amount, paymode, date, narration, directorApproval, docketNo }; receipts: picked files (photos become one PDF) */
-  addExpense: async (type, id, job, line, receipts) => {
+  addExpense: async (type, id, job, line, receipts, fileValues = {}) => {
     const receipt = await oneFileOf(receipts)
     const form = new FormData()
-    form.append('line', JSON.stringify({ ...jobValuesOf(job), ...line, docketNo: line.docketNo || job.docketNo || null }))
+    // fileValues: the job's file fields as changed on the form (cargo type, agent, containers …)
+    const values = { ...jobValuesOf(job), ...fileValues }
+    form.append('line', JSON.stringify({ ...values, ...line, docketNo: line.docketNo || values.docketNo || job.docketNo || null }))
     if (receipt) appendFile(form, 'file', receipt, `Receipt ${line.amount} ${dmy(line.date)}`)
     return api.post(`/expense/${type}/${id}/lines`, form, { timeout: 120000 })
   },
+  /** change: { chargeId (only on a line not sent), amount, paymode, date, narration }; receipts: a new receipt (optional) */
+  editExpense: async (type, id, lineId, change, receipts) => {
+    const receipt = await oneFileOf(receipts)
+    const form = new FormData()
+    form.append('line', JSON.stringify(change))
+    if (receipt) appendFile(form, 'file', receipt, `Receipt ${change.amount} ${dmy(change.date)}`)
+    return api.patch(`/expense/${type}/${id}/lines/${lineId}`, form, { timeout: 120000 })
+  },
+  /** marks the line deleted: it leaves the totals and queues (the web still shows it in red) */
+  deleteExpense: (type, id, lineId) => api.delete(`/expense/${type}/${id}/lines/${lineId}`),
   sendForApproval: (type, id, docketNo) => api.post(`/expense/${type}/${id}/send-for-approval`, { docketNo }),
+  /** Expense close (closed true) or Open again, as the web button */
+  setClosed: (type, id, closed) => api.post(`/expense/${type}/${id}/${closed ? 'close' : 'reopen'}`),
   /** form: the manual BOE / SB fields; documents: the BOE / SB file or its photos, page by page (needed) */
   addJob: async (type, form, documents) => {
     const document = await oneFileOf(documents)
@@ -69,3 +83,10 @@ export const BOE_TYPES = [
   { value: 'W', label: 'W · Warehouse' },
   { value: 'X', label: 'X · Ex-Bond' },
 ]
+
+/** the web's dropdown lists ('clients' | 'users' | 'cargo-types') as { value, label } */
+export const lookupQuery = (kind) => ({
+  queryKey: ['lookups', kind],
+  queryFn: () => api.get(`/lookups/${kind}`).then((answer) => answer.data.map((item) => ({ value: String(item.id), label: String(item.name).trim() }))),
+  staleTime: 5 * 60 * 1000,
+})

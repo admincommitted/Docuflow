@@ -9,8 +9,8 @@ const OVER_TAB_BAR = 74
 /** Room a list must leave at its end so its last row is not hidden under the floating button. */
 export const FAB_SPACE = 64
 
-/** The round "+" button at the bottom right, above the tab bar (Jobs: add a BOE / SB). */
-export default function Fab({ onPress, onPressIn, label, icon: Icon = Plus }) {
+/** The round "+" button at the bottom right, above the tab bar (Jobs: add a BOE / SB); overTabBar false on a page without it. */
+export default function Fab({ onPress, onPressIn, label, icon: Icon = Plus, overTabBar = true }) {
   const insets = useSafeAreaInsets()
   const { colors, dark } = useTheme()
   return (
@@ -22,7 +22,7 @@ export default function Fab({ onPress, onPressIn, label, icon: Icon = Plus }) {
       className="absolute h-14 w-14 items-center justify-center rounded-full active:opacity-80"
       style={{
         right: 16,
-        bottom: Math.max(insets.bottom, 10) + OVER_TAB_BAR,
+        bottom: Math.max(insets.bottom, 10) + (overTabBar ? OVER_TAB_BAR : 8),
         backgroundColor: colors.primary,
         shadowColor: '#000',
         shadowOpacity: dark ? 0.5 : 0.22,

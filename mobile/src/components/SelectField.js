@@ -60,7 +60,12 @@ export default function SelectField({
         open={open}
         onClose={close}
         className="rounded-t-2xl border border-line bg-card"
-        style={{ maxHeight: height * 0.7, paddingBottom: insets.bottom + 8 }}
+        // a search list keeps its height (a few matches would leave a short sheet the keyboard covers)
+        style={{
+          maxHeight: height * 0.7,
+          ...(searchable && { minHeight: height * 0.6 }),
+          paddingBottom: insets.bottom + 8,
+        }}
       >
         <View className="items-center pt-2">
           <View className="h-1 w-10 rounded-full bg-line" />

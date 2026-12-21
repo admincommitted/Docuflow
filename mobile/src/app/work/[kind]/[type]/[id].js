@@ -11,6 +11,8 @@ import {
   FileText,
   Hash,
   Package,
+  ReceiptText,
+  Send,
   Square,
   SquareCheck,
   Undo2,
@@ -26,12 +28,15 @@ import { openDocument } from '../../../../api/docs'
 import { summaryQuery } from '../../../../api/jobs'
 import ExpenseLine from '../../../../components/ExpenseLine'
 import FilePicker from '../../../../components/FilePicker'
+import MakeBillSheet from '../../../../components/MakeBillSheet'
 import { useTheme } from '../../../../theme/ThemeProvider'
 import { dmy } from '../../../../lib/dates'
 
 const PAGE_TITLES = { expenses: 'Expense Approval', bills: 'Bill Approval', accounts: 'Expense Payment', billing: 'Billing' }
 
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+// the bill's own receipt line (single or bulk) is not an expense
+const RECEIPT = /^(BILL|BULK) RECEIPT$/
 const sum = (lines) => lines.reduce((total, line) => total + (Number(line.amount) || 0), 0)
 
 function SmallButton({ icon: Icon, label, tone = 'green', onPress, disabled }) {
@@ -63,7 +68,8 @@ export default function WorkJob() {
   const [busy, setBusy] = useState(null)
   const [rejecting, setRejecting] = useState(null) // a line
   const [revising, setRevising] = useState(false)
-  const [asking, setAsking] = useState(null) // 'approveAll' | 'approveBill' | 'pay'
+  const [asking, setAsking] = useState(null) // 'approveAll' | 'approveBill' | 'pay' | 'sendBill'
+  const [making, setMaking] = useState(false) // the Make bill sheet
   const [picked, setPicked] = useState([])
   const [transactionNo, setTransactionNo] = useState('')
   const [receipts, setReceipts] = useState([])
@@ -115,6 +121,36 @@ export default function WorkJob() {
       ? 'No bill yet'
       : !billPending
         ? `The bill is ${bill.state === 'approved' ? 'already approved' : bill.state === 'revised' ? 'sent back to billing' : 'not sent for approval yet'}`
+        : null
+
+  // Billing: a bill is made once every line is through (none saved, with the director or unpaid) and some are paid
+  const billState = bill?.state ?? null
+  const openParts = [
+    [lines.filter((line) => line.stage === 'saved').length, 'not sent'],
+    [lines.filter((line) => line.stage === 'withDirector').length, 'with director'],
+    [lines.filter((line) => line.stage === 'inAccount').length, 'not paid'],
+  ]
+    .filter(([n]) => n)
+    .map(([n, text]) => `${n} ${text}`)
+  const paidToBill = lines.filter((line) => line.stage === 'billPending')
+  const BILL_NOW = { pending: 'waits for approval', approved: 'is approved', billed: 'is made, not sent yet' }
+  const makeHint = !data?.canBill
+    ? 'Only the billing team can make bills'
+    : billState && billState !== 'revised'
+      ? `The bill ${BILL_NOW[billState] ?? 'is made'}`
+      : openParts.length
+        ? `Not ready: ${openParts.join(', ')}`
+        : !paidToBill.length
+          ? 'No paid expense line to bill yet'
+          : null
+  // a made bill goes for approval once the filling is closed; the operation team may close it in the same step
+  const closesToSend = billState === 'billed' && !shipment?.isClosed && Boolean(data?.canEdit)
+  const sendHint = !data?.canBill
+    ? 'Only the billing team can send bills'
+    : billState !== 'billed'
+      ? null
+      : !shipment?.isClosed && !data?.canEdit
+        ? 'The expense filling is not closed yet. The operation team closes it.'
         : null
 
   const shownIds = new Set(
@@ -254,7 +290,7 @@ export default function WorkJob() {
                       </Pressable>
                     ) : null}
                     <Text className="mt-2 text-xs text-muted">
-                      Paid expenses: {money(sum(lines.filter((line) => ['billPending', 'billed'].includes(line.stage))))}
+                      Paid expenses: {money(sum(lines.filter((line) => ['billPending', 'billed'].includes(line.stage) && !RECEIPT.test(line.charge || ''))))}
                     </Text>
                   </>
                 ) : (
@@ -283,8 +319,31 @@ export default function WorkJob() {
                   </View>
                   {billHint ? <Text className="mt-1 text-center text-xs text-muted">{billHint}</Text> : null}
                 </>
-              ) : (
-                <Text className="mt-2 text-center text-xs text-muted">Make or send the bill on the web app.</Text>
+              ) : billState === 'billed' ? (
+                <>
+                  <Button
+                    className="mt-3"
+                    title={closesToSend ? 'Close expense and send for approval' : 'Send for approval'}
+                    icon={Send}
+                    loading={busy === 'sendBill'}
+                    disabled={Boolean(sendHint) || Boolean(busy)}
+                    disabledHint={sendHint}
+                    onPress={() => setAsking('sendBill')}
+                  />
+                  {sendHint ? <Text className="mt-1 text-center text-xs text-muted">{sendHint}</Text> : null}
+                </>
+              ) : billState === 'pending' || billState === 'approved' ? null : (
+                <>
+                  <Button
+                    className="mt-3"
+                    title={paidToBill.length ? `Make bill · paid ${money(sum(paidToBill))}` : 'Make bill'}
+                    icon={ReceiptText}
+                    disabled={Boolean(makeHint) || Boolean(busy)}
+                    disabledHint={makeHint}
+                    onPress={() => setMaking(true)}
+                  />
+                  {makeHint ? <Text className="mt-1 text-center text-xs text-muted">{makeHint}</Text> : null}
+                </>
               )}
             </>
           ) : null}
@@ -406,21 +465,27 @@ export default function WorkJob() {
             ? `Approve ${waiting.length} lines?`
             : asking === 'approveBill'
               ? `Approve bill ${bill?.billNo || ''}?`
-              : `Pay ${pickedLines.length} line(s)?`
+              : asking === 'sendBill'
+                ? `Send bill ${bill?.billNo || ''} for approval?`
+                : `Pay ${pickedLines.length} line(s)?`
         }
         message={
           asking === 'approveAll'
             ? `${money(sum(waiting))} goes to accounts for payment.`
             : asking === 'approveBill'
               ? `${money(bill?.amount)} · the bill goes for dispatch.`
-              : `${money(sum(pickedLines))} with transaction no ${transactionNo.trim()}.`
+              : asking === 'sendBill'
+                ? `${money(bill?.amount)} goes to the director.${closesToSend ? ' The expense filling is closed first.' : ''}`
+                : `${money(sum(pickedLines))} with transaction no ${transactionNo.trim()}.`
         }
-        confirmLabel={asking === 'pay' ? 'Pay' : 'Approve'}
+        confirmLabel={asking === 'pay' ? 'Pay' : asking === 'sendBill' ? 'Send' : 'Approve'}
         loading={Boolean(busy)}
         onCancel={() => setAsking(null)}
         onConfirm={() => {
           if (asking === 'approveAll') run('all', () => workApi.approveLines(type, id))
           else if (asking === 'approveBill') run('bill', () => workApi.approveBill(type, id))
+          else if (asking === 'sendBill')
+            run('sendBill', () => (closesToSend ? workApi.closeAndSendBill(type, id) : workApi.sendBill(type, id))).then(() => query.refetch())
           else
             run('pay', () =>
               workApi.pay(type, id, { ids: pickedLines.map((line) => line.id), transactionNo: transactionNo.trim(), files: receipts }),
@@ -430,6 +495,19 @@ export default function WorkJob() {
               setTransactionNo('')
               setReceipts([])
             })
+        }}
+      />
+      <MakeBillSheet
+        open={making}
+        job={{ type, id }}
+        subtitle={shipment ? `${label} ${shipment.beNo} · ${dmy(shipment.beDate)} · paid ${money(sum(paidToBill))}` : ''}
+        canSend={Boolean(shipment?.isClosed)}
+        canClose={!shipment?.isClosed && Boolean(data?.canEdit)}
+        onClose={() => setMaking(false)}
+        onDone={(text) => {
+          setMaking(false)
+          done(text)
+          query.refetch()
         }}
       />
     </StackScreen>

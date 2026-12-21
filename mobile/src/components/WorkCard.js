@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { Pressable, View } from 'react-native'
-import { CircleAlert, UserRound } from 'lucide-react-native'
+import { CircleAlert, Square, SquareCheck, UserRound } from 'lucide-react-native'
 import Text from './Text'
 import { Badge, Facts } from './bits'
 import { kindOf, stateOf } from '../api/work'
@@ -11,8 +11,10 @@ import { dmy } from '../lib/dates'
 /**
  * One job of a Work list: BE / SB and state, party, what waits (in the theme colour), then quick facts
  * (waiting / approved / rejected, job, docket, agent …) and who sent it. Press-in starts loading the job.
+ * ticked: null on a list without ticks, else whether the job is ticked; onTick(row): long-press (or a press while
+ * jobs are ticked) ticks / unticks it.
  */
-function WorkCard({ kind, row, onOpen, onPrefetch }) {
+function WorkCard({ kind, row, onOpen, onPrefetch, ticked = null, ticking = false, onTick }) {
   const { colors, dark } = useTheme()
   const config = kindOf(kind)
   const [state, tone] = stateOf(kind, row)
@@ -20,13 +22,17 @@ function WorkCard({ kind, row, onOpen, onPrefetch }) {
   const by = config.by(row)
   return (
     <Pressable
-      onPressIn={() => onPrefetch(row)}
-      onPress={() => onOpen(row)}
+      onPressIn={() => !ticking && onPrefetch(row)}
+      onPress={() => (ticking ? onTick(row) : onOpen(row))}
+      onLongPress={onTick ? () => onTick(row) : undefined}
+      delayLongPress={350}
       accessibilityRole="button"
-      className="mb-3 rounded-2xl border border-line bg-card px-4 py-3.5 active:opacity-70"
-      style={cardLift(dark)}
+      accessibilityState={ticked == null ? undefined : { checked: ticked }}
+      className="mb-3 rounded-2xl border bg-card px-4 py-3.5 active:opacity-70"
+      style={[cardLift(dark), { borderColor: ticked ? colors.primary : colors.line, borderWidth: ticked ? 2 : 1 }]}
     >
       <View className="flex-row items-center gap-2">
+        {ticking ? ticked ? <SquareCheck size={18} color={colors.primary} /> : <Square size={18} color={colors.muted} /> : null}
         <Text className="text-xs font-bold text-muted">{label}</Text>
         <Text className="text-base font-bold">{row.beNo || '—'}</Text>
         <Text className="text-xs font-medium text-muted">{dmy(row.beDate)}</Text>

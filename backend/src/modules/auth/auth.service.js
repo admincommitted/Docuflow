@@ -61,23 +61,25 @@ async function sessionFor(user) {
   return { user: publicUser(safeUser), pages };
 }
 
-export async function login({ email, password }) {
+export async function login({ email, password, app = 'web' }) {
   const user = await activeUserBy(eq(users.email, email.trim()));
   if (!user || !passwordsMatch(password, user.password)) throw new UnauthorizedError(LOGIN_FAILED_MESSAGE);
   const session = await sessionFor(user);
-  const token = signToken({ id: user.id, name: user.name, roles: session.user.roles, pages: session.pages });
+  const token = signToken({ id: user.id, name: user.name, roles: session.user.roles, pages: session.pages, app });
   return { token, ...session };
 }
 
 /**
  * The signed-in user again (after a page reload), with the pages they may open now. A fresh token comes with it, so
  * a page added since the last login (new module, changed menu rights) is allowed by the API too, not only shown.
+ * The new token runs its full time again from now (a day on the web, a month on the phone): a session ends only
+ * after that long without opening the app. A disabled user is turned away here.
  */
-export async function currentSession(userId) {
+export async function currentSession(userId, app = 'web') {
   const user = await activeUserBy(eq(users.userId, userId));
   if (!user) throw new UnauthorizedError('Account not found or inactive. Please log in again.');
   const session = await sessionFor(user);
-  const token = signToken({ id: user.id, name: user.name, roles: session.user.roles, pages: session.pages });
+  const token = signToken({ id: user.id, name: user.name, roles: session.user.roles, pages: session.pages, app });
   return { token, ...session };
 }
 

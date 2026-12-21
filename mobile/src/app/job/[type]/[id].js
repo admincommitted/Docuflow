@@ -1,7 +1,20 @@
 import { Pressable, Share, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronRight, Clock, FileCheck2, FileWarning, Share2, Receipt } from 'lucide-react-native'
+import {
+  Boxes,
+  Check,
+  ChevronRight,
+  Clock,
+  FileCheck2,
+  FileWarning,
+  Hash,
+  Plane,
+  Receipt,
+  Share2,
+  Ship,
+  UsersRound,
+} from 'lucide-react-native'
 import Text from '../../../components/Text'
 import StackScreen from '../../../components/StackScreen'
 import { Badge, ErrorBox, Loading } from '../../../components/bits'
@@ -24,6 +37,40 @@ function Fact({ label, value }) {
       <Text className="text-sm font-medium" numberOfLines={2}>
         {value}
       </Text>
+    </View>
+  )
+}
+
+/** one fact of the Shipment card: a small tinted tile; wide ones take the whole row */
+function Tile({ label, value, wide }) {
+  if (value == null || value === '') return null
+  return (
+    <View className={`${wide ? 'w-full' : 'w-1/2'} p-1`}>
+      <View className="rounded-xl bg-soft px-3 py-2">
+        <Text className="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</Text>
+        <Text className="mt-0.5 text-sm font-semibold" numberOfLines={wide ? 3 : 2}>
+          {value}
+        </Text>
+      </View>
+    </View>
+  )
+}
+
+/** a titled group of tiles; left out when none of its facts is known */
+function TileGroup({ icon: Icon, title, facts }) {
+  const { colors } = useTheme()
+  if (!facts.some(([, value]) => value != null && value !== '')) return null
+  return (
+    <View className="mt-3">
+      <View className="mb-1 flex-row items-center gap-1.5 px-1">
+        <Icon size={13} color={colors.primary} />
+        <Text className="text-[11px] font-bold uppercase tracking-wide text-primary">{title}</Text>
+      </View>
+      <View className="flex-row flex-wrap">
+        {facts.map(([label, value, wide]) => (
+          <Tile key={label} label={label} value={value} wide={wide} />
+        ))}
+      </View>
     </View>
   )
 }
@@ -226,22 +273,60 @@ export default function JobTracker() {
           ) : null}
 
           <SectionTitle>Shipment</SectionTitle>
-          <Card className="flex-row flex-wrap">
-            <Fact label="Job" value={job.jobId} />
-            <Fact label="Port" value={job.portCode} />
-            <Fact label="Docket" value={job.docketNo} />
-            <Fact label="MAWB / MBL" value={job.mawbNo} />
-            <Fact label="HAWB / HBL" value={job.hawbNo} />
-            <Fact label="Airline" value={job.airline} />
-            <Fact label="Packages / weight" value={job.packages || job.weight ? `${job.packages ?? '—'} / ${job.weight ?? '—'}` : null} />
-            <Fact label="IGM" value={job.igmNo ? `${job.igmNo} · ${job.igmDate ?? ''}` : null} />
-            <Fact label="Gatepass" value={dmy(job.gatepassDate)} />
-            <Fact label="Container" value={job.containerNo} />
-            <Fact label="Client" value={job.clientName} />
-            <Fact label="Description" value={job.description} />
-            <Fact label="Location" value={job.currentLocation} />
-            <Fact label="DSR user" value={job.dsrUser} />
-          </Card>
+          <View className="overflow-hidden rounded-2xl border bg-card" style={{ borderColor: `${colors.primary}66` }}>
+            <View className="flex-row items-center gap-2.5 px-4 py-3" style={{ backgroundColor: `${colors.primary}1A` }}>
+              <View className="h-9 w-9 items-center justify-center rounded-full bg-primary">
+                {job.mawbNo && !job.containerNo ? <Plane size={17} color="#ffffff" /> : <Ship size={17} color="#ffffff" />}
+              </View>
+              <View className="flex-1">
+                <Text className="text-[15px] font-bold">Shipment details</Text>
+                <Text className="text-xs text-muted" numberOfLines={1}>
+                  {[job.jobId ? `Job ${job.jobId}` : null, job.portCode, job.docketNo ? `Docket ${job.docketNo}` : null].filter(Boolean).join(' · ') || 'Job facts'}
+                </Text>
+              </View>
+            </View>
+            <View className="px-2 pb-3">
+              <TileGroup
+                icon={Hash}
+                title="Reference"
+                facts={[
+                  ['Job', job.jobId],
+                  ['Port', job.portCode],
+                  ['Docket', job.docketNo],
+                  ['Gatepass', dmy(job.gatepassDate)],
+                ]}
+              />
+              <TileGroup
+                icon={Plane}
+                title="Transport"
+                facts={[
+                  ['MAWB / MBL', job.mawbNo],
+                  ['HAWB / HBL', job.hawbNo],
+                  ['Airline', job.airline],
+                  ['IGM', job.igmNo ? `${job.igmNo} · ${job.igmDate ?? ''}` : null],
+                  ['Container', job.containerNo, true],
+                ]}
+              />
+              <TileGroup
+                icon={Boxes}
+                title="Cargo"
+                facts={[
+                  ['Packages', job.packages],
+                  ['Weight', job.weight],
+                  ['Description', job.description, true],
+                ]}
+              />
+              <TileGroup
+                icon={UsersRound}
+                title="People and place"
+                facts={[
+                  ['Client', job.clientName, true],
+                  ['Location', job.currentLocation],
+                  ['DSR user', job.dsrUser],
+                ]}
+              />
+            </View>
+          </View>
         </>
       )}
     </StackScreen>

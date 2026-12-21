@@ -7,7 +7,9 @@ const bearerToken = (req) => {
   return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
 };
 
-export const signToken = (claims) => jwt.sign(claims, env.jwtSecret, { expiresIn: env.jwtExpiresIn });
+/** claims.app 'mobile' (the phone app) gets the long session, everything else the web one. */
+export const signToken = (claims) =>
+  jwt.sign(claims, env.jwtSecret, { expiresIn: claims.app === 'mobile' ? env.jwtMobileExpiresIn : env.jwtExpiresIn });
 
 /** Every protected /api call: a valid token; its claims go to req.user. */
 export function authenticate(req, res, next) {

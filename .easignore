@@ -1,7 +1,16 @@
 # What is NOT sent to Expo's build servers (used instead of every .gitignore; must stay in the repository root).
-# Only the phone app (mobile/) is sent: no backend, no web app, no database scripts.
-/*
-!/mobile/
+# Only the phone app (mobile/) is sent; a new top-level folder must be added here: no backend, no web app, no database scripts.
+/.easignore
+/.gitattributes
+/.gitignore
+/backend
+/CLAUDE.md
+/deploy
+/ecosystem.config.cjs
+/frontend
+/mobile-PLAN.md
+/PENDING.md
+/UBIQ 360 Logistics Logo Variations.png
 
 # same as .gitignore
 .env
@@ -60,3 +69,4 @@ yarn-error.*
 
 .env
 /mobile/build-apk.ps1
+/mobile/.claude/

@@ -10,6 +10,7 @@ import WorkCard from '../../components/WorkCard'
 import ListHeader from '../../components/ListHeader'
 import FilterSheet, { ChipChoice, FilterGroup } from '../../components/FilterSheet'
 import DateField from '../../components/DateField'
+import WorkTickBar from '../../components/WorkTickBar'
 import { Empty, ErrorBox, Loading, Problem } from '../../components/bits'
 import { Segmented, TAB_BAR_SPACE } from '../../components/ui'
 import { WORK_KINDS, WORK_PAGE_SIZE, countsQuery, kindOf, workApi, workFileQuery, workParams } from '../../api/work'
@@ -53,6 +54,7 @@ export default function WorkQueueScreen() {
   const [draft, setDraft] = useState(null) // the filter sheet's values while it is open
   const [exporting, setExporting] = useState(false)
   const [problem, setProblem] = useState(null)
+  const [notice, setNotice] = useState(null) // what the tick bar just did
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -75,6 +77,22 @@ export default function WorkQueueScreen() {
   // while another list loads, the old rows stay faded (switching)
   const rows = useMemo(() => list.data?.pages.flatMap((page) => page.rows) ?? [], [list.data])
   const total = list.data?.pages[0]?.total ?? 0
+  // ticks belong to one list: a new kind, status, search or dates starts with none
+  const listKey = JSON.stringify([kind, filters])
+  const [tickState, setTickState] = useState({ listKey: null, keys: [] })
+  const tickedKeys = tickState.listKey === listKey ? tickState.keys : []
+  const rowKey = (row) => `${row.recordType}-${row.shipmentId}`
+  const tickedRows = rows.filter((row) => tickedKeys.includes(rowKey(row)))
+  const toggleTick = (row) => {
+    const key = rowKey(row)
+    let keys = tickedKeys.includes(key) ? tickedKeys.filter((item) => item !== key) : [...tickedKeys, key]
+    // a bulk bill is for one party: ticking a bulk job ticks the party's other bulk jobs shown and unticks other parties
+    if (kind === 'billing' && status === 'bulk' && row.chip === 'bulk' && !tickedKeys.includes(key)) {
+      keys = rows.filter((other) => other.chip === 'bulk' && (other.agent || '') === (row.agent || '')).map(rowKey)
+    }
+    setTickState({ listKey, keys })
+  }
+  const ticking = Boolean(config.ticks && tickedKeys.length)
 
   const refresh = () => {
     counts.refetch()
@@ -157,8 +175,15 @@ export default function WorkQueueScreen() {
               : ` · ${total.toLocaleString('en-IN')} job(s)${search ? ` matching "${search}"` : ''}${rows.length < total ? ` · showing ${rows.length}` : ''}`}
         </Text>
         {problem ? <Problem text={problem} /> : null}
-        {kind === 'billing' ? (
-          <Text className="mt-0.5 text-[11px] text-muted">Bills are made on the web app; here you can follow them.</Text>
+        {notice ? (
+          <Pressable onPress={() => setNotice(null)} className="mt-1.5 rounded-xl border border-green-600/30 bg-green-600/10 px-3 py-2">
+            <Text className="text-sm text-green-700">{notice}</Text>
+          </Pressable>
+        ) : null}
+        {config.ticks && !ticking && rows.length ? (
+          <Text className="mt-0.5 text-[11px] text-muted">
+            {kind === 'billing' ? 'Long-press jobs to tick them: mark for bulk, bulk bill, send.' : 'Long-press bills to tick them and approve together.'}
+          </Text>
         ) : null}
       </View>
 
@@ -170,11 +195,15 @@ export default function WorkQueueScreen() {
         ) : (
           <FlashList
             data={rows}
-            keyExtractor={(row) => `${row.recordType}-${row.shipmentId}`}
+            keyExtractor={rowKey}
+            extraData={tickedKeys}
             renderItem={({ item }) => (
               <WorkCard
                 kind={kind}
                 row={item}
+                ticked={config.ticks ? tickedKeys.includes(rowKey(item)) : null}
+                ticking={ticking}
+                onTick={config.ticks ? toggleTick : undefined}
                 onPrefetch={(row) => queryClient.prefetchQuery(workFileQuery(row.recordType, row.shipmentId))}
                 onOpen={(row) => router.push(`/work/${kind}/${row.recordType}/${row.shipmentId}`)}
               />
@@ -189,7 +218,7 @@ export default function WorkQueueScreen() {
                 hint="Pick another list in ⋮, or change the search."
               />
             }
-            contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + insets.bottom }}
+            contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + insets.bottom + (ticking ? 110 : 0) }}
             keyboardShouldPersistTaps="handled"
             refreshControl={
               <RefreshControl
@@ -206,6 +235,24 @@ export default function WorkQueueScreen() {
         <Pressable onPress={() => list.refetch()} className="absolute left-3 right-3 top-24 rounded-xl bg-soft px-3 py-2">
           <Text className="text-sm text-red-600">{list.error.message}</Text>
         </Pressable>
+      ) : null}
+      {config.ticks ? (
+        <WorkTickBar
+          kind={kind}
+          ticked={tickedRows}
+          pages={pages}
+          dates={dates}
+          onClear={() => setTickState({ listKey, keys: [] })}
+          onProblem={(text) => {
+            setNotice(null)
+            setProblem(text)
+          }}
+          onDone={(text) => {
+            setTickState({ listKey, keys: [] })
+            setNotice(text)
+            queryClient.invalidateQueries({ queryKey: ['work'] })
+          }}
+        />
       ) : null}
       <FilterSheet
         open={Boolean(draft)}

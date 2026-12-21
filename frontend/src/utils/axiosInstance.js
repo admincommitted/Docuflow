@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { tokenExpired } from '@/utils/session'
 import { useAuthStore } from '@/store/authStore'
 
 const READ_TIMEOUT_MS = 120000
@@ -85,6 +86,14 @@ function withCache(adapter, instance) {
   }
 }
 
+/** Ends the session and opens the login page; the promise never settles, so no page shows an error meanwhile. */
+function endSession() {
+  clearApiCache()
+  useAuthStore.getState().logout()
+  if (window.location.pathname !== '/login') window.location.assign('/login')
+  return new Promise(() => {})
+}
+
 /** The one HTTP client of the app: baseURL /api, the JWT on every call, a 401 ends the session. */
 export function createAxiosInstance(baseURL = import.meta.env.VITE_API_BASE_URL || '/api') {
   const instance = axios.create({ baseURL })
@@ -92,6 +101,8 @@ export function createAxiosInstance(baseURL = import.meta.env.VITE_API_BASE_URL 
 
   instance.interceptors.request.use((config) => {
     const { token } = useAuthStore.getState()
+    // the session ran out while the page was open: to login, and this call never goes out (no error on screen)
+    if (token && tokenExpired(token)) return endSession()
     if (token) config.headers.Authorization = `Bearer ${token}`
     if (String(config.method || 'get').toLowerCase() === 'get' && !config.timeout) config.timeout = READ_TIMEOUT_MS
     return config
@@ -101,10 +112,8 @@ export function createAxiosInstance(baseURL = import.meta.env.VITE_API_BASE_URL 
     (response) => response,
     (error) => {
       const isLoginCall = error.config?.url?.startsWith('/auth/login')
-      if (error.response?.status === 401 && !isLoginCall) {
-        useAuthStore.getState().logout()
-        if (window.location.pathname !== '/login') window.location.assign('/login')
-      }
+      // a session the server no longer takes: to login quietly, without "not loaded" messages on the way out
+      if (error.response?.status === 401 && !isLoginCall) return endSession()
       return Promise.reject(error)
     },
   )

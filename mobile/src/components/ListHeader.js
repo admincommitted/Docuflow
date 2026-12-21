@@ -67,7 +67,9 @@ export default function ListHeader({
               <ChevronLeft size={22} color={colors.ink} />
             </Pressable>
           ) : null}
-          <Text className="text-lg font-bold">{title}</Text>
+          <Text className="shrink text-lg font-bold" numberOfLines={1}>
+            {title}
+          </Text>
           <View className="flex-1 items-start">{middle}</View>
           {extra}
           <Pressable

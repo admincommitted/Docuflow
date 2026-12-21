@@ -14,10 +14,22 @@ const MAX_DAYS = 366;
 const refresh = z.enum(['0', '1']).optional();
 
 const summaryQuery = z
-  .object({ from: isoDate.optional(), to: isoDate.optional(), refresh })
-  .transform(({ from, to, refresh: again }) => ({
+  .object({
+    from: isoDate.optional(),
+    to: isoDate.optional(),
+    refresh,
+    // client = the agent (clientName, e.g. one forwarder with many importers); party = one importer / exporter name
+    // as the lists show it; port = one port code. Any of them together.
+    client: z.string().trim().max(500).optional().default(''),
+    party: z.string().trim().max(300).optional().default(''),
+    port: z.string().trim().toUpperCase().max(20).optional().default(''),
+  })
+  .transform(({ from, to, refresh: again, client, party, port }) => ({
     ...analytics.defaultRange(),
     ...(from && to && { from, to }),
+    client: client.replace(/\s+/g, ' '),
+    party: party.replace(/\s+/g, ' '),
+    port,
     again,
   }))
   .refine((range) => range.from <= range.to, { message: 'The "from" date is after the "to" date', path: ['from'] })
@@ -33,8 +45,8 @@ const yearlyQuery = z.object({
 const pendingQuery = z.object({ refresh });
 
 router.get('/summary', canView, validate({ query: summaryQuery }), async (req, res) => {
-  const { from, to, again } = req.valid.query;
-  ApiResponse.success(res, await analytics.getSummary({ from, to, force: again === '1' }));
+  const { from, to, client, party, port, again } = req.valid.query;
+  ApiResponse.success(res, await analytics.getSummary({ from, to, client, party, port, force: again === '1' }));
 });
 router.get('/yearly', canView, validate({ query: yearlyQuery }), async (req, res) => {
   const { type, via, refresh: again } = req.valid.query;

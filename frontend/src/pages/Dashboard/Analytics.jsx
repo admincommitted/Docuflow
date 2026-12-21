@@ -10,9 +10,14 @@ import {
   FileSpreadsheet,
   Globe,
   Hourglass,
+  IndianRupee,
+  Receipt,
+  Wallet,
   ListFilter,
   Package,
   RefreshCw,
+  SlidersHorizontal,
+  X,
   TrendingUp,
   Trophy,
   Users,
@@ -32,7 +37,21 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { Badge, Button, DataTable, DateInput, Hint, IconButton, Input, Segmented, Skeleton } from '@/components/ui'
+import {
+  Badge,
+  Button,
+  DataTable,
+  DateInput,
+  Drawer,
+  FormField,
+  Hint,
+  IconButton,
+  Input,
+  SearchSelect,
+  Segmented,
+  SelectBox,
+  Skeleton,
+} from '@/components/ui'
 import { notify } from '@/components/ui/notify'
 import { cn } from '@/lib/utils'
 import { clearApiCache, errorMessage } from '@/utils/axiosInstance'
@@ -64,6 +83,153 @@ const shortDate = (ymd) => `${ymd.slice(8, 10)} ${MONTHS[+ymd.slice(5, 7) - 1]}`
 const shortName = (name, size = 26) => (name.length > size ? `${name.slice(0, size - 1)}…` : name)
 
 const AXIS = { fontSize: 11, fill: 'var(--muted-foreground)' }
+// agent = the first box: an agent (client) or an importer / exporter of its own
+const NO_FILTER = { agent: '', client: '', party: '', port: '' }
+const FILTER_KEYS = [
+  ['client', 'Agent'],
+  ['party', 'Importer / exporter'],
+  ['port', 'Port'],
+]
+const THIS_YEAR = new Date().getFullYear()
+// the year picker: 1 Jan to today's date of that year (this year: to today)
+const YEARS = Array.from({ length: 6 }, (_, back) => String(THIS_YEAR - back))
+const yearRange = (year) => {
+  const now = today()
+  return { from: `${year}-01-01`, to: `${year}${now.slice(4)}` }
+}
+const yearOf = (range) =>
+  YEARS.find((year) => range.from === yearRange(year).from && range.to === yearRange(year).to) || ''
+
+// the names of both lists (Import and Export) once each, busiest first, as search options
+function namesOf(split) {
+  const counts = new Map()
+  for (const row of [...(split?.Import || []), ...(split?.Export || [])])
+    counts.set(row.name, (counts.get(row.name) || 0) + row.count)
+  return [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, count]) => ({ value: name, label: name, hint: `${fmt(count)} jobs` }))
+}
+
+/**
+ * Client, importer and port filter: a drawer from the right. Client is the agent on the job (one forwarder can bring
+ * many importers); picking one lists only its importers / exporters in the next box (one alone is picked for you).
+ */
+function FilterDrawer({ open, onOpenChange, value, onApply, options, range }) {
+  const [draft, setDraft] = useState(value)
+  const [wasOpen, setWasOpen] = useState(open)
+  // each opening starts from the filter in use
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setDraft(value)
+  }
+  // the chosen client's own importers / exporters (the server keeps it, so going back to it is instant)
+  const ofClient = useSection(open && draft.client ? `${range.from}|${range.to}|client|${draft.client}` : 'none', () =>
+    open && draft.client ? fetchAnalyticsSummary({ ...range, client: draft.client }) : null,
+  )
+  const clientParties = useMemo(() => namesOf(ofClient.data?.parties), [ofClient.data])
+  // the first box: every agent, then every importer / exporter that is not an agent itself
+  const agentOptions = useMemo(() => {
+    const agents = new Set(options.clients.map((option) => option.value))
+    return [
+      ...options.clients.map((option) => ({ ...option, hint: `Agent · ${option.hint}` })),
+      ...options.parties.filter((option) => !agents.has(option.value)),
+    ]
+  }, [options])
+  // the second box: the agent's importers; an importer of its own (or an agent with none) is itself
+  const agentAlone = Boolean(draft.agent) && !draft.client
+  const noneUnder = Boolean(draft.client) && !ofClient.loading && !clientParties.length
+  const sameName = agentAlone || noneUnder
+  const partyOptions = sameName
+    ? [{ value: draft.agent, label: draft.agent }]
+    : draft.client
+      ? clientParties
+      : options.parties
+  const pickAgent = (agent) => {
+    const isAgent = options.clients.some((option) => option.value === agent)
+    setDraft((current) => ({
+      ...current,
+      agent: agent || '',
+      client: isAgent ? agent : '',
+      party: isAgent ? '' : agent || '',
+    }))
+  }
+  // a client with one importer (a direct client): that one is the importer
+  const only = draft.client && !ofClient.loading && clientParties.length === 1 ? clientParties[0].value : ''
+  if (only && draft.party !== only) setDraft((current) => ({ ...current, party: only }))
+  return (
+    <Drawer
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Agent, importer and port"
+      description="Every chart below shows only these shipments"
+      footer={
+        <>
+          <Button variant="outline" onClick={() => setDraft(NO_FILTER)}>
+            Reset
+          </Button>
+          <Button
+            variant="default"
+            onClick={() => {
+              onApply({ ...draft, port: draft.port.trim().toUpperCase() })
+              onOpenChange(false)
+            }}
+          >
+            Apply
+          </Button>
+        </>
+      }
+    >
+      <div className="tw:flex tw:flex-col tw:gap-3">
+        <FormField label="Agent">
+          <SearchSelect
+            options={agentOptions}
+            value={draft.agent}
+            onValueChange={pickAgent}
+            placeholder="All · search an agent, importer or exporter"
+          />
+        </FormField>
+        <FormField
+          label={
+            draft.client && !noneUnder
+              ? `Importer / exporter under this agent${ofClient.loading ? '' : ` (${fmt(clientParties.length)})`}`
+              : 'Importer / exporter'
+          }
+        >
+          <SearchSelect
+            options={partyOptions}
+            // an importer of its own, or an agent with none under it: the same name
+            value={sameName ? draft.agent : draft.party}
+            disabled={sameName || (Boolean(draft.client) && ofClient.loading)}
+            onValueChange={(party) =>
+              setDraft((current) => ({
+                ...current,
+                party: party || '',
+                // an importer picked with no agent: the agent box shows it too
+                ...(!current.client && { agent: party || '' }),
+              }))
+            }
+            placeholder={
+              draft.client && ofClient.loading ? 'Loading this agent’s names…' : 'All of them · search a name'
+            }
+          />
+        </FormField>
+        <FormField label="Port code">
+          <SearchSelect
+            options={options.ports}
+            value={draft.port}
+            allowCustom
+            onValueChange={(port) => setDraft((current) => ({ ...current, port: port || '' }))}
+            placeholder="All ports · type e.g. INDEL4"
+          />
+        </FormField>
+        <p className="tw:m-0 tw:text-[11px] tw:text-muted-foreground">
+          An agent shows all its importers / exporters together; pick one of them to see only that one. An importer of
+          its own is picked in both boxes. A port alone lists each party that came there.
+        </p>
+      </div>
+    </Drawer>
+  )
+}
 const GRID = { stroke: 'var(--border)', strokeOpacity: 0.5, strokeDasharray: '3 3' }
 
 function ChartTooltip({ active, payload, label, labelFormat = (value) => value }) {
@@ -164,6 +330,101 @@ function KpiTile({ icon: Icon, label, value, sub, spark, loading }) {
   )
 }
 
+const rupees = (value) => `₹${compactFormat.format(Math.round(value || 0))}`
+const MONEY_KEYS = ['jobs', 'billedJobs', 'billed', 'expenses', 'billedExpenses', 'margin']
+
+// the chosen type's money; "Both" adds Import and Export
+function moneyOf(split, type) {
+  const total = Object.fromEntries(MONEY_KEYS.map((key) => [key, 0]))
+  for (const name of type === 'Both' ? ['Import', 'Export'] : [type])
+    for (const key of MONEY_KEYS) total[key] += split?.[name]?.[key] || 0
+  return total
+}
+
+/** Change against last year: "▲ 12% vs 2025" in green when it went up (red for expenses going up). */
+function Change({ now, before, year, upIsGood = true }) {
+  if (!before) return <span>{now ? `New vs ${year}` : `Nothing in ${year} either`}</span>
+  const change = Math.round(((now - before) / Math.abs(before)) * 100)
+  const good = change === 0 ? null : change > 0 === upIsGood
+  return (
+    <span
+      className={cn('tw:font-semibold', good === true && 'tw:text-emerald-600', good === false && 'tw:text-red-600')}
+    >
+      {change > 0 ? '▲' : change < 0 ? '▼' : '='} {Math.abs(change)}% vs {year}
+    </span>
+  )
+}
+
+/** Business of the chosen jobs: bills, expenses, margin, jobs billed; each against the same days last year. */
+function BusinessRow({ data, type, loading }) {
+  const now = moneyOf(data?.money, type)
+  const before = moneyOf(data?.lastYear, type)
+  const year = data?.lastYear?.from?.slice(0, 4) || ''
+  const tiles = [
+    {
+      icon: IndianRupee,
+      label: 'Business (billed)',
+      value: rupees(now.billed),
+      full: now.billed,
+      sub: <Change now={now.billed} before={before.billed} year={year} />,
+    },
+    {
+      icon: Wallet,
+      label: 'Expenses',
+      value: rupees(now.expenses),
+      full: now.expenses,
+      sub: <Change now={now.expenses} before={before.expenses} year={year} upIsGood={false} />,
+    },
+    {
+      icon: TrendingUp,
+      label: now.margin < 0 ? 'Loss on billed jobs' : 'Profit on billed jobs',
+      value: rupees(Math.abs(now.margin)),
+      full: now.margin,
+      tone: now.margin < 0 ? 'tw:text-red-600' : now.margin > 0 ? 'tw:text-emerald-600' : '',
+      sub: (
+        <span>
+          Bill − their expenses · {year}: {before.margin < 0 ? '−' : ''}
+          {rupees(Math.abs(before.margin))}
+        </span>
+      ),
+    },
+    {
+      icon: Receipt,
+      label: 'Jobs billed',
+      value: `${fmt(now.billedJobs)} / ${fmt(now.jobs)}`,
+      sub: <Change now={now.billedJobs} before={before.billedJobs} year={year} />,
+    },
+  ]
+  return (
+    <div className="tw:grid tw:grid-cols-2 tw:gap-2 tw:md:grid-cols-4">
+      {tiles.map((tile) => (
+        <div
+          key={tile.label}
+          className="tw:flex tw:min-w-0 tw:flex-col tw:gap-0.5 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-2.5 tw:py-2"
+        >
+          <div className="tw:flex tw:items-center tw:gap-1.5 tw:text-[11px] tw:font-semibold tw:text-muted-foreground tw:uppercase">
+            <tile.icon className="tw:size-3.5 tw:text-primary" /> {tile.label}
+          </div>
+          {loading ? (
+            <Skeleton className="tw:h-[22px] tw:w-24" />
+          ) : (
+            <div
+              className={cn(
+                'tw:truncate tw:font-mono tw:text-[20px] tw:leading-6 tw:font-bold tw:tabular-nums',
+                tile.tone,
+              )}
+              title={tile.full == null ? undefined : `₹${numberFormat.format(tile.full)}`}
+            >
+              {tile.value}
+            </div>
+          )}
+          <div className="tw:truncate tw:text-[11px] tw:text-muted-foreground">{loading ? ' ' : tile.sub}</div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 // the chosen type's rows; "Both" adds Import and Export of the same name
 function pick(split, type) {
   if (!split) return []
@@ -232,7 +493,7 @@ function useSection(key, load) {
     ;(async () => {
       try {
         const data = await load()
-        if (alive) setState({ data, loading: false })
+        if (alive) setState({ data: data ?? null, loading: false })
       } catch (error) {
         if (!alive) return
         setState({ data: null, loading: false })
@@ -490,8 +751,23 @@ export default function Analytics() {
   const [draft, setDraft] = useState(range)
   const [type, setType] = useState('Both')
   const [reloadKey, setReloadKey] = useState(0)
-  const { data, loading } = useSection(`${range.from}|${range.to}|${reloadKey}`, () =>
-    fetchAnalyticsSummary({ ...range, refresh: reloadKey > 0 }),
+  const [filter, setFilter] = useState(NO_FILTER)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const filtered = Boolean(filter.client || filter.party || filter.port)
+  const filterCount = FILTER_KEYS.filter(([key]) => filter[key]).length
+  const { data, loading } = useSection(
+    `${range.from}|${range.to}|${filter.client}|${filter.party}|${filter.port}|${reloadKey}`,
+    () => fetchAnalyticsSummary({ ...range, ...filter, refresh: reloadKey > 0 }),
+  )
+  // the drawer offers every client and port of the range, not only of the chosen one
+  const whole = useSection(`${range.from}|${range.to}|all`, () => fetchAnalyticsSummary(range))
+  const filterOptions = useMemo(
+    () => ({
+      clients: namesOf(whole.data?.clients),
+      parties: namesOf(whole.data?.parties),
+      ports: namesOf(whole.data?.ports),
+    }),
+    [whole.data],
   )
 
   const apply = (next) => {
@@ -504,6 +780,14 @@ export default function Analytics() {
   }
 
   const perDay = useMemo(() => data?.perDay || [], [data])
+  // a filter whose jobs are all of the other type (an exporter while on Import): move to that type, once per answer
+  const [seen, setSeen] = useState(null)
+  if (filtered && data && data !== seen && type !== 'Both') {
+    setSeen(data)
+    const count = (name) => perDay.reduce((sum, day) => sum + day[name], 0)
+    const other = type === 'Import' ? 'Export' : 'Import'
+    if (!count(type) && count(other)) setType(other)
+  }
   const importTotal = perDay.reduce((sum, day) => sum + day.Import, 0)
   const exportTotal = perDay.reduce((sum, day) => sum + day.Export, 0)
   const total = type === 'Import' ? importTotal : type === 'Export' ? exportTotal : importTotal + exportTotal
@@ -541,8 +825,20 @@ export default function Analytics() {
               {preset.label}
             </Button>
           ))}
+          <SelectBox
+            options={YEARS.map((year) => ({ value: year, label: `Year ${year}` }))}
+            value={yearOf(range)}
+            onValueChange={(year) => year && apply(yearRange(year))}
+            placeholder="Year"
+            size="sm"
+            className="tw:w-28"
+          />
         </div>
         <div className="tw:ml-auto tw:flex tw:items-center tw:gap-1.5">
+          <Button variant={filtered ? 'default' : 'outline'} onClick={() => setFilterOpen(true)}>
+            <SlidersHorizontal /> Agent / importer / port
+            {filtered && <span className="tw:rounded-full tw:bg-white/25 tw:px-1.5 tw:text-[10px]">{filterCount}</span>}
+          </Button>
           <Segmented options={TYPES} value={type} onValueChange={setType} className="tw:w-auto" />
           <IconButton
             icon={RefreshCw}
@@ -557,6 +853,46 @@ export default function Analytics() {
           />
         </div>
       </div>
+
+      {filtered && (
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5 tw:text-[12px]">
+          <span className="tw:text-muted-foreground">Showing only</span>
+          {FILTER_KEYS.filter(([key]) => filter[key]).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              // the importer belongs to the client: taking the client off takes it off too
+              onClick={() =>
+                setFilter((current) => ({
+                  ...current,
+                  [key]: '',
+                  ...(key === 'client' && { party: '', agent: '' }),
+                  ...(key === 'party' && !current.client && { agent: '' }),
+                }))
+              }
+              className="tw:inline-flex tw:max-w-full tw:cursor-pointer tw:items-center tw:gap-1 tw:rounded-full tw:border tw:border-primary/40 tw:bg-primary/10 tw:px-2 tw:py-0.5 tw:hover:bg-primary/20"
+              title={`Remove the ${label.toLowerCase()} filter`}
+            >
+              <span className="tw:text-muted-foreground">{label}:</span>
+              <span className="tw:truncate tw:font-semibold">{filter[key]}</span>
+              <X className="tw:size-3" />
+            </button>
+          ))}
+          <Button variant="ghost" size="sm" onClick={() => setFilter(NO_FILTER)}>
+            Clear
+          </Button>
+        </div>
+      )}
+      <FilterDrawer
+        open={filterOpen}
+        onOpenChange={setFilterOpen}
+        value={filter}
+        onApply={setFilter}
+        options={filterOptions}
+        range={range}
+      />
+
+      <BusinessRow data={data} type={type} loading={busy} />
 
       <div className="tw:grid tw:grid-cols-2 tw:gap-2 tw:md:grid-cols-3 tw:xl:grid-cols-5">
         <KpiTile
@@ -666,8 +1002,12 @@ export default function Analytics() {
 
         <ChartCard
           icon={Trophy}
-          title="Top 25 parties"
-          hint="Parties with the most shipments in the range"
+          title={filter.port && !filter.party ? `Clients at ${filter.port} (top 25)` : 'Top 25 parties'}
+          hint={
+            filter.port && !filter.party
+              ? `How many times each client came to ${filter.port} in the range`
+              : 'Parties with the most shipments in the range'
+          }
           className="tw:lg:col-span-2 tw:lg:row-span-2"
         >
           {busy ? (
@@ -711,7 +1051,11 @@ export default function Analytics() {
           )}
         </ChartCard>
 
-        <ChartCard icon={ChartPie} title="Ports" hint="Share of shipments by port (location / branch)">
+        <ChartCard
+          icon={ChartPie}
+          title={filter.party ? 'Ports this client used' : 'Ports'}
+          hint="Share of shipments by port (location / branch)"
+        >
           {busy ? (
             <ChartSkeleton height={220} />
           ) : !ports.length ? (
@@ -757,8 +1101,9 @@ export default function Analytics() {
           )}
         </ChartCard>
 
-        <YearlyCard />
-        <PendingCard />
+        {/* these two are for the whole office: the client / port filter does not reach them */}
+        {!filtered && <YearlyCard />}
+        {!filtered && <PendingCard />}
 
         <ClientVolumeCard parties={parties} totalShipments={total} loading={busy} range={range} type={type} />
       </div>

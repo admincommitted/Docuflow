@@ -8,22 +8,22 @@ import { useAppearanceStore, useAuthStore } from '@/store'
  * appearance. Returns true once that is done (or there is no token).
  */
 export function useSessionBootstrap() {
-  const token = useAuthStore((state) => state.token)
-  const [ready, setReady] = useState(!token)
-  const loadedForToken = useRef(null)
+  const signedIn = useAuthStore((state) => Boolean(state.token))
+  const [ready, setReady] = useState(!signedIn)
+  // once per sign-in: a token renewed later (useSessionWatch) must not show the loader again
+  const loaded = useRef(false)
 
   useEffect(() => {
-    if (!token || loadedForToken.current === token) {
+    if (!signedIn) loaded.current = false
+    if (!signedIn || loaded.current) {
       setReady(true)
       return
     }
-    loadedForToken.current = token
+    loaded.current = true
 
     async function load() {
       try {
         const [session, appearance] = await Promise.all([fetchSession(), fetchAppearance()])
-        // the fresh token must not start this effect again
-        if (session.token) loadedForToken.current = session.token
         useAuthStore.getState().setSession(session)
         useAppearanceStore.getState().setAppearance(appearance)
       } catch {
@@ -34,7 +34,7 @@ export function useSessionBootstrap() {
     }
     setReady(false)
     load()
-  }, [token])
+  }, [signedIn])
 
   return ready
 }

@@ -82,7 +82,7 @@ export function HeaderButton({ icon: Icon, label, onPress, onPressIn }) {
 }
 
 /** Button; when disabled, `disabledHint` says why under it (same rule as the web app). */
-export function Button({ title, onPress, variant = 'primary', loading, disabled, disabledHint, icon: Icon, className = '' }) {
+export function Button({ title, onPress, onPressIn, variant = 'primary', loading, disabled, disabledHint, icon: Icon, className = '' }) {
   const { colors } = useTheme()
   const off = disabled || loading
   const solid = variant === 'primary' || variant === 'danger'
@@ -97,6 +97,7 @@ export function Button({ title, onPress, variant = 'primary', loading, disabled,
     <View className={className}>
       <Pressable
         onPress={onPress}
+        onPressIn={onPressIn}
         disabled={off}
         accessibilityRole="button"
         accessibilityState={{ disabled: off }}
@@ -138,6 +139,7 @@ export function Field({ label, icon: Icon, right, error, ...props }) {
 }
 
 /** Choice between a few options in one row (Light / Dark …). */
+/** A row of choices; each button is as wide as its words at least, and they share any room left. */
 export function Segmented({ options, value, onChange, small }) {
   return (
     <View className={`flex-row border border-line bg-card ${small ? 'rounded-lg p-0.5' : 'rounded-xl p-1'}`}>
@@ -149,7 +151,7 @@ export function Segmented({ options, value, onChange, small }) {
             onPress={() => onChange(option.value)}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
-            className={`flex-1 items-center justify-center ${small ? 'h-7 rounded-md px-2.5' : 'h-9 rounded-lg'} ${active ? 'bg-primary' : ''}`}
+            className={`grow basis-auto items-center justify-center ${small ? 'h-7 rounded-md px-3' : 'h-9 rounded-lg px-2'} ${active ? 'bg-primary' : ''}`}
           >
             <Text className={`font-semibold ${small ? 'text-xs' : 'text-sm'}`} style={active ? { color: '#ffffff' } : undefined}>
               {option.label}

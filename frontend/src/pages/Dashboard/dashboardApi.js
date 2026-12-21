@@ -7,8 +7,17 @@ export async function fetchDashboardCounts({ refresh = false } = {}) {
 }
 
 /** Analytics: shipments in a BE/SB date range (per day, party, port, origin; Import and Export). */
-export async function fetchAnalyticsSummary({ from, to, refresh = false }) {
-  const params = refresh ? { from, to, refresh: 1 } : { from, to }
+// also money: { money, lastYear } = bills, expenses and margin of those jobs, now and the same days a year before
+export async function fetchAnalyticsSummary({ from, to, client = '', party = '', port = '', refresh = false }) {
+  // client (agent) / party (importer / exporter) / port: only those shipments
+  const params = {
+    from,
+    to,
+    ...(client && { client }),
+    ...(party && { party }),
+    ...(port && { port }),
+    ...(refresh && { refresh: 1 }),
+  }
   const { data } = await axiosInstance.get('/dashboard/analytics/summary', { params })
   return data.data
 }

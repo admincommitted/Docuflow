@@ -27,7 +27,9 @@ export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV || 'development',
   corsOrigins: listOf(process.env.CORS_ORIGINS),
   jwtSecret: readJwtSecret(),
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '12h',
+  // web: one day; the phone app stays signed in for a month, counted again from each time it is opened
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '1d',
+  jwtMobileExpiresIn: process.env.JWT_MOBILE_EXPIRES_IN || '30d',
   jobsDisabled: process.env.DISABLE_JOBS === '1',
   database: Object.freeze({
     host: process.env.DB_HOST || 'localhost',

@@ -202,15 +202,33 @@ export async function quotationDetails(id) {
 // ---------- Options for the form ----------
 const PORTS_FRESH_MS = 10 * 60 * 1000;
 let portsCache = { at: 0, ports: [] };
+let portsLoading = null;
+
+// reading every shipment for its port takes ~35 s on the big table, so it is done once at start-up and then again
+// in the background: the form always gets the kept list at once (only the very first call ever waits)
+function readPortCodes() {
+  portsLoading ??= execObjects(sql`SELECT DISTINCT LTRIM(RTRIM(Port_Code)) AS code FROM Email_Configuration
+    WHERE Port_Code LIKE 'IN%' AND LEN(LTRIM(RTRIM(Port_Code))) BETWEEN 5 AND 10`)
+    .then((rows) => {
+      portsCache = { at: Date.now(), ports: rows.map((row) => row.code.toUpperCase()).sort() };
+      return portsCache.ports;
+    })
+    .finally(() => {
+      portsLoading = null;
+    });
+  return portsLoading;
+}
 
 /** Port codes seen on shipments (no port table exists; the old screen had 18 fixed codes). */
 async function portCodes() {
-  if (Date.now() - portsCache.at < PORTS_FRESH_MS) return portsCache.ports;
-  const rows = await execObjects(sql`SELECT DISTINCT LTRIM(RTRIM(Port_Code)) AS code FROM Email_Configuration
-    WHERE Port_Code LIKE 'IN%' AND LEN(LTRIM(RTRIM(Port_Code))) BETWEEN 5 AND 10`);
-  portsCache = { at: Date.now(), ports: rows.map((row) => row.code.toUpperCase()).sort() };
+  if (!portsCache.at) return readPortCodes();
+  if (Date.now() - portsCache.at >= PORTS_FRESH_MS) readPortCodes().catch(() => {});
   return portsCache.ports;
 }
+
+/** Start-up: read the port codes before anyone opens the quotation form. */
+export const warmQuotationPorts = () =>
+  readPortCodes().catch((error) => console.warn(`[Quotation] Port codes not read: ${error.message}`));
 
 export async function quotationOptions() {
   const [clientRows, cargoRows, chargeRows, ports] = await Promise.all([

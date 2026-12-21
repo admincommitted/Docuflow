@@ -6,5 +6,5 @@ export async function login(req, res) {
 }
 
 export async function me(req, res) {
-  ApiResponse.success(res, await authService.currentSession(req.user.id));
+  ApiResponse.success(res, await authService.currentSession(req.user.id, req.user.app));
 }

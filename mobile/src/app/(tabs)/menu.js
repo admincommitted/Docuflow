@@ -1,7 +1,7 @@
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, ChevronRight, ClipboardList, FilePlus2 } from 'lucide-react-native'
+import { Bell, ChevronRight, ClipboardList, Database, FilePlus2, FileText } from 'lucide-react-native'
 import Avatar from '../../components/Avatar'
 import Text from '../../components/Text'
 import { Card, Screen, SectionTitle } from '../../components/ui'
@@ -10,6 +10,9 @@ import { dsrApi } from '../../api/dsr'
 import { canOpen, useSessionStore } from '../../store/sessionStore'
 import { totalOf, useAlertsStore } from '../../alerts/alertsStore'
 import { useTheme } from '../../theme/ThemeProvider'
+import { mastersFor } from '../../masters/catalogue'
+import { masterListQuery } from '../../api/masters'
+import { canEditQuotations, canSeeQuotations, quotationListQuery } from '../../api/quotations'
 
 
 /** one row of the menu; the page's data starts loading as the finger touches it (onPressIn) */
@@ -51,6 +54,9 @@ export default function MenuScreen() {
   const dsr = canOpen(pages, 'dsr-review', 'dsr-close', 'dsr-plan')
   const addBoe = canOpen(pages, 'import-operation', 'export-operation')
   const role = user.designation || user.roles?.join(', ')
+  const masters = mastersFor(pages)
+  // Quotation page: view, estimate, edit; Quotation View alone: view and estimate only (the server checks the same)
+  const quotations = canSeeQuotations(pages)
 
   // the DSR page opens on "My plan" (planners) or "All open", first page, no filter
   const prefetchDsr = () => {
@@ -76,6 +82,20 @@ export default function MenuScreen() {
       title: 'Add BOE / SB',
       note: 'By hand, with the document or photos',
       onPress: () => router.push('/new-job'),
+    },
+    masters.length > 0 && {
+      icon: Database,
+      title: 'Masters',
+      note: masters.map((master) => master.title).slice(0, 4).join(', ') + (masters.length > 4 ? ' …' : ''),
+      onPress: () => router.push('/masters'),
+      onPrefetch: () => masters.forEach((master) => queryClient.prefetchQuery(masterListQuery(master, master.params?.({})))),
+    },
+    quotations && {
+      icon: FileText,
+      title: 'Quotation',
+      note: canEditQuotations(pages) ? 'Client rate cards: add, renew, estimate, share' : 'Client rate cards: view, estimate, share',
+      onPress: () => router.push('/quotations'),
+      onPrefetch: () => queryClient.prefetchQuery(quotationListQuery({ status: 'active', expiry: '' })),
     },
     {
       icon: Bell,
