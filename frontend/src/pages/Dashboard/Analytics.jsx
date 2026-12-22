@@ -42,7 +42,13 @@ import {
   Button,
   DataTable,
   DateInput,
-  Drawer,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   FormField,
   Hint,
   IconButton,
@@ -111,10 +117,10 @@ function namesOf(split) {
 }
 
 /**
- * Client, importer and port filter: a drawer from the right. Client is the agent on the job (one forwarder can bring
+ * Client, importer and port filter: a popup in the middle, as every other one on the web. Client is the agent on the job (one forwarder can bring
  * many importers); picking one lists only its importers / exporters in the next box (one alone is picked for you).
  */
-function FilterDrawer({ open, onOpenChange, value, onApply, options, range }) {
+function FilterDialog({ open, onOpenChange, value, onApply, options, range }) {
   const [draft, setDraft] = useState(value)
   const [wasOpen, setWasOpen] = useState(open)
   // each opening starts from the filter in use
@@ -157,13 +163,63 @@ function FilterDrawer({ open, onOpenChange, value, onApply, options, range }) {
   const only = draft.client && !ofClient.loading && clientParties.length === 1 ? clientParties[0].value : ''
   if (only && draft.party !== only) setDraft((current) => ({ ...current, party: only }))
   return (
-    <Drawer
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Agent, importer and port"
-      description="Every chart below shows only these shipments"
-      footer={
-        <>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Agent, importer and port</DialogTitle>
+          <DialogDescription>Every chart shows only these shipments</DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          <div className="tw:flex tw:flex-col tw:gap-3">
+            <FormField label="Agent">
+              <SearchSelect
+                options={agentOptions}
+                value={draft.agent}
+                onValueChange={pickAgent}
+                placeholder="All · search an agent, importer or exporter"
+              />
+            </FormField>
+            <FormField
+              label={
+                draft.client && !noneUnder
+                  ? `Importer / exporter under this agent${ofClient.loading ? '' : ` (${fmt(clientParties.length)})`}`
+                  : 'Importer / exporter'
+              }
+            >
+              <SearchSelect
+                options={partyOptions}
+                // an importer of its own, or an agent with none under it: the same name
+                value={sameName ? draft.agent : draft.party}
+                disabled={sameName || (Boolean(draft.client) && ofClient.loading)}
+                onValueChange={(party) =>
+                  setDraft((current) => ({
+                    ...current,
+                    party: party || '',
+                    // an importer picked with no agent: the agent box shows it too
+                    ...(!current.client && { agent: party || '' }),
+                  }))
+                }
+                placeholder={
+                  draft.client && ofClient.loading ? 'Loading this agent’s names…' : 'All of them · search a name'
+                }
+              />
+            </FormField>
+            <FormField label="Port code">
+              <SearchSelect
+                options={options.ports}
+                value={draft.port}
+                allowCustom
+                onValueChange={(port) => setDraft((current) => ({ ...current, port: port || '' }))}
+                placeholder="All ports · type e.g. INDEL4"
+              />
+            </FormField>
+            <p className="tw:m-0 tw:text-[11px] tw:text-muted-foreground">
+              An agent shows all its importers / exporters together; pick one of them to see only that one. An importer
+              of its own is picked in both boxes. A port alone lists each party that came there.
+            </p>
+          </div>
+        </DialogBody>
+        <DialogFooter>
           <Button variant="outline" onClick={() => setDraft(NO_FILTER)}>
             Reset
           </Button>
@@ -176,58 +232,9 @@ function FilterDrawer({ open, onOpenChange, value, onApply, options, range }) {
           >
             Apply
           </Button>
-        </>
-      }
-    >
-      <div className="tw:flex tw:flex-col tw:gap-3">
-        <FormField label="Agent">
-          <SearchSelect
-            options={agentOptions}
-            value={draft.agent}
-            onValueChange={pickAgent}
-            placeholder="All · search an agent, importer or exporter"
-          />
-        </FormField>
-        <FormField
-          label={
-            draft.client && !noneUnder
-              ? `Importer / exporter under this agent${ofClient.loading ? '' : ` (${fmt(clientParties.length)})`}`
-              : 'Importer / exporter'
-          }
-        >
-          <SearchSelect
-            options={partyOptions}
-            // an importer of its own, or an agent with none under it: the same name
-            value={sameName ? draft.agent : draft.party}
-            disabled={sameName || (Boolean(draft.client) && ofClient.loading)}
-            onValueChange={(party) =>
-              setDraft((current) => ({
-                ...current,
-                party: party || '',
-                // an importer picked with no agent: the agent box shows it too
-                ...(!current.client && { agent: party || '' }),
-              }))
-            }
-            placeholder={
-              draft.client && ofClient.loading ? 'Loading this agent’s names…' : 'All of them · search a name'
-            }
-          />
-        </FormField>
-        <FormField label="Port code">
-          <SearchSelect
-            options={options.ports}
-            value={draft.port}
-            allowCustom
-            onValueChange={(port) => setDraft((current) => ({ ...current, port: port || '' }))}
-            placeholder="All ports · type e.g. INDEL4"
-          />
-        </FormField>
-        <p className="tw:m-0 tw:text-[11px] tw:text-muted-foreground">
-          An agent shows all its importers / exporters together; pick one of them to see only that one. An importer of
-          its own is picked in both boxes. A port alone lists each party that came there.
-        </p>
-      </div>
-    </Drawer>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 const GRID = { stroke: 'var(--border)', strokeOpacity: 0.5, strokeDasharray: '3 3' }
@@ -249,11 +256,34 @@ function ChartTooltip({ active, payload, label, labelFormat = (value) => value }
 }
 
 // one line per name (recharts wraps long tick text), the full name on hover
-function NameTick({ x, y, payload, size = 26 }) {
+function NameTick({ x, y, payload, size }) {
   return (
     <text x={x} y={y} dy={4} textAnchor="end" fontSize={11} fill="var(--foreground)">
       <title>{payload.value}</title>
       {shortName(String(payload.value), size)}
+    </text>
+  )
+}
+
+// the width of a name in the charts' label font, in pixels
+let ruler
+function textWidth(text) {
+  if (!ruler) {
+    ruler = document.createElement('canvas').getContext('2d')
+    ruler.font = `11px ${getComputedStyle(document.body).fontFamily}`
+  }
+  return ruler.measureText(text).width
+}
+
+/** A party's whole name beside its bar; cut only when the screen is too narrow for it (a phone). */
+function PartyTick({ x, y, payload, room }) {
+  const name = String(payload.value)
+  const width = textWidth(name)
+  const size = width > room ? Math.floor((name.length * room) / width) - 1 : name.length
+  return (
+    <text x={x} y={y} dy={4} textAnchor="end" fontSize={11} fill="var(--foreground)">
+      <title>{name}</title>
+      {shortName(name, size)}
     </text>
   )
 }
@@ -309,7 +339,8 @@ function Sparkline({ data, dataKey, color }) {
   )
 }
 
-function KpiTile({ icon: Icon, label, value, sub, spark, loading }) {
+/** wrap: the value is a name; it is shown whole, on as many lines as it needs. */
+function KpiTile({ icon: Icon, label, value, sub, spark, loading, wrap }) {
   return (
     <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-1 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-2.5 tw:pt-2 tw:pb-1">
       <div className="tw:flex tw:items-center tw:gap-1.5 tw:text-[11px] tw:font-semibold tw:text-muted-foreground tw:uppercase">
@@ -317,6 +348,8 @@ function KpiTile({ icon: Icon, label, value, sub, spark, loading }) {
       </div>
       {loading ? (
         <Skeleton className="tw:h-[22px] tw:w-20" />
+      ) : wrap ? (
+        <div className="tw:text-[14px] tw:leading-[18px] tw:font-bold tw:break-words tw:text-foreground">{value}</div>
       ) : (
         <Hint text={typeof value === 'string' && value.length > 18 ? value : null}>
           <div className="tw:truncate tw:font-mono tw:text-[20px] tw:leading-6 tw:font-bold tw:text-foreground tw:tabular-nums">
@@ -325,7 +358,7 @@ function KpiTile({ icon: Icon, label, value, sub, spark, loading }) {
         </Hint>
       )}
       <div className="tw:truncate tw:text-[11px] tw:text-muted-foreground">{loading ? ' ' : sub}</div>
-      {spark || <div className="tw:h-[28px]" />}
+      {spark || (!wrap && <div className="tw:h-[28px]" />)}
     </div>
   )
 }
@@ -792,6 +825,13 @@ export default function Analytics() {
   const exportTotal = perDay.reduce((sum, day) => sum + day.Export, 0)
   const total = type === 'Import' ? importTotal : type === 'Export' ? exportTotal : importTotal + exportTotal
   const parties = useMemo(() => pick(data?.parties, type), [data, type])
+  // the names' column of the top 25 chart: as wide as the longest name, up to 60% of the chart
+  const [partyChartWidth, setPartyChartWidth] = useState(0)
+  const longestParty = useMemo(
+    () => Math.ceil(Math.max(60, ...parties.slice(0, 25).map((party) => textWidth(party.name)))),
+    [parties],
+  )
+  const nameRoom = partyChartWidth ? Math.min(longestParty, Math.floor(partyChartWidth * 0.6)) : longestParty
   const ports = useMemo(() => pick(data?.ports, type), [data, type])
   const origins = useMemo(() => pick(data?.origins, type).filter((item) => item.name !== 'Not known'), [data, type])
   const shownTypes = type === 'Both' ? ['Import', 'Export'] : [type]
@@ -883,7 +923,7 @@ export default function Analytics() {
           </Button>
         </div>
       )}
-      <FilterDrawer
+      <FilterDialog
         open={filterOpen}
         onOpenChange={setFilterOpen}
         value={filter}
@@ -929,7 +969,8 @@ export default function Analytics() {
         <KpiTile
           icon={Trophy}
           label="Top party"
-          value={parties[0] ? shortName(parties[0].name, 22) : '-'}
+          value={parties[0]?.name || '-'}
+          wrap
           sub={parties[0] ? `${fmt(parties[0].count)} shipments · ${fmt(parties.length)} parties` : ''}
           loading={busy}
         />
@@ -1015,7 +1056,11 @@ export default function Analytics() {
           ) : !parties.length ? (
             <Empty height={480} />
           ) : (
-            <ResponsiveContainer width="100%" height={Math.max(160, Math.min(25, parties.length) * 19 + 20)}>
+            <ResponsiveContainer
+              width="100%"
+              onResize={(width) => setPartyChartWidth(width)}
+              height={Math.max(160, Math.min(25, parties.length) * 19 + 20)}
+            >
               <BarChart
                 data={parties.slice(0, 25)}
                 layout="vertical"
@@ -1032,8 +1077,8 @@ export default function Analytics() {
                 <YAxis
                   type="category"
                   dataKey="name"
-                  width={190}
-                  tick={<NameTick />}
+                  width={nameRoom + 12}
+                  tick={<PartyTick room={nameRoom} />}
                   tickLine={false}
                   axisLine={false}
                   interval={0}

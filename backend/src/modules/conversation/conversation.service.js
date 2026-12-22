@@ -178,6 +178,18 @@ function closeLater(email) {
 
 // ---- the background copy ----
 const BE_CANDIDATE = /(?<!\d)\d{7}(?!\d)/g;
+// in the text a no counts only right after a BE / SB word ("BE No 5637317", "B/E: 5637317", "Shipping Bill 1234567")
+const BE_IN_TEXT =
+  /\b(?:B\s*\/?\s*E|BOE|Bill\s+of\s+Entry|S\s*\/?\s*B|Shipping\s+Bill|LEO)\b[^\d\n]{0,20}(\d{7})(?!\d)/gi;
+// newsletters / bulk mail carry one of these headers: never a shipment conversation
+const isBulk = (headers) => /^(list-unsubscribe|list-id):|^precedence:\s*(bulk|list|junk)/im.test(headers);
+
+/** The possible BE / SB nos of a mail: any 7-digit no in the subject or a file name, and in the text after a BE word. */
+const numbersIn = (mail) =>
+  new Set([
+    ...[...`${mail.subject} ${mail.parts.files.join(' ')}`.matchAll(BE_CANDIDATE)].map((match) => match[0]),
+    ...[...mail.text.matchAll(BE_IN_TEXT)].map((match) => match[1]),
+  ]);
 const iso = (date) => new Date(date || 0).toISOString();
 
 /** The 7-digit numbers in the mail that are real BE / SB nos (in Email_Configuration). */
@@ -255,11 +267,17 @@ async function syncFolder(client, box, folder, state) {
       const mails = [];
       for await (const item of client.fetch(
         chunk.join(','),
-        { uid: true, envelope: true, internalDate: true, bodyStructure: true },
+        {
+          uid: true,
+          envelope: true,
+          internalDate: true,
+          bodyStructure: true,
+          headers: ['list-unsubscribe', 'list-id', 'precedence'],
+        },
         { uid: true },
       )) {
         const from = addressOf(item.envelope?.from?.[0]);
-        if (SKIP_SENDERS.test(from.address)) continue;
+        if (SKIP_SENDERS.test(from.address) || isBulk(item.headers?.toString() || '')) continue;
         mails.push({
           uid: item.uid,
           key: String(item.envelope?.messageId || `${box.email}:${folder}:${item.uid}`).slice(0, 300),
@@ -272,11 +290,6 @@ async function syncFolder(client, box, folder, state) {
           text: '',
         });
       }
-      // the BE / SB no is mostly in the subject; the text is read only for mails that may name one
-      const numbersIn = (mail) =>
-        new Set(
-          [...`${mail.subject} ${mail.parts.files.join(' ')} ${mail.text}`.matchAll(BE_CANDIDATE)].map((m) => m[0]),
-        );
       await fillTexts(client, mails).catch(() => {});
       const candidates = new Set(mails.flatMap((mail) => [...numbersIn(mail)]));
       const real = await realNumbers(candidates);

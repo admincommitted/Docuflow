@@ -109,6 +109,9 @@ export function docTypeBits(fileName) {
 }
 
 /**
+ * The documents a job must have. "First copy" = the customs (ICEGATE) first copy of the BE / SB (emailFirstCopy_Pdf);
+ * the company's own checklist, made before it, is not kept on the server (the old app reads it for the DSR and deletes
+ * it), so it is not listed.
  * The documents a job must have. `row`: one of the job's own links (first copy, final BOE / SB, gatepass) or its docket
  * flag; `upload`: a supporting document of that type. `when`: only from that stage on. Packing list is not required:
  * on Sep-Dec 2026 Import jobs it is a separate file on only 28% (usually inside the invoice PDF). Export jobs carry no
@@ -116,17 +119,29 @@ export function docTypeBits(fileName) {
  */
 export const REQUIRED_DOCS = Object.freeze({
   import: [
-    { key: 'first-copy', label: 'Checklist (first copy)', from: 'row' },
+    { key: 'first-copy', label: 'First copy', from: 'row' },
     { key: 'final-copy', label: 'Final BOE', from: 'row' },
-    { key: 'gatepass', label: 'Gatepass copy', from: 'row', when: (job) => dayOf(job.gatepassDate) != null },
+    {
+      key: 'gatepass',
+      label: 'Gatepass copy',
+      from: 'row',
+      when: (job) => dayOf(job.gatepassDate) != null,
+      later: 'Needed once the gatepass is out',
+    },
     { key: 'docket', label: 'Docket', from: 'row' },
     { key: 'invoice', label: 'Invoice', from: 'upload' },
     { key: 'awb', label: 'AWB / BL', from: 'upload' },
   ],
   export: [
-    { key: 'first-copy', label: 'Checklist (first copy)', from: 'row' },
+    { key: 'first-copy', label: 'First copy', from: 'row' },
     { key: 'final-copy', label: 'Final SB', from: 'row' },
-    { key: 'gatepass', label: 'Gatepass copy', from: 'row', when: (job) => dayOf(job.gatepassDate) != null },
+    {
+      key: 'gatepass',
+      label: 'Gatepass copy',
+      from: 'row',
+      when: (job) => dayOf(job.gatepassDate) != null,
+      later: 'Needed once the gatepass is out',
+    },
   ],
 });
 
@@ -137,6 +152,20 @@ export const needsUploadedDocs = (recordTypeKey) =>
  * Labels of the required documents a job lacks. job: { documents: ['first-copy', ...], hasDocket, gatepassDate };
  * uploaded: { invoice: n, awb: n, ... } (counts by UPLOAD_DOC_TYPES key) or null when not known.
  */
+/**
+ * Each listed document with its state: 'have', 'missing', or 'later' (not needed yet, e.g. the gatepass copy before the
+ * gatepass is out: it must not show as present). uploaded as in missingDocsOf; null = not known (shown as 'have').
+ */
+export function docStatesOf(recordTypeKey, job, uploaded) {
+  const missing = new Set(missingDocsOf(recordTypeKey, job, uploaded));
+  return (REQUIRED_DOCS[recordTypeKey] || []).map((doc) => ({
+    key: doc.key,
+    label: doc.label,
+    state: doc.when && !doc.when(job) ? 'later' : missing.has(doc.label) ? 'missing' : 'have',
+    hint: doc.when && !doc.when(job) ? doc.later || 'Not needed yet' : null,
+  }));
+}
+
 export function missingDocsOf(recordTypeKey, job, uploaded) {
   return (REQUIRED_DOCS[recordTypeKey] || [])
     .filter((doc) => !doc.when || doc.when(job))

@@ -10,6 +10,7 @@ import { toShipmentRow } from './operation.mapper.js';
 import { LOCATION_APPLY, SHIPMENT_COLUMNS } from './operation.service.js';
 import {
   REQUIRED_DOCS,
+  docStatesOf,
   UPLOAD_DOC_TYPES,
   addDays,
   dayOf,
@@ -108,6 +109,7 @@ function documentsOf(recordTypeKey, job, uploaded) {
     uploadedTotal: uploaded?.total ?? 0,
     links: job.documents,
     required: (REQUIRED_DOCS[recordTypeKey] || []).map((doc) => doc.label),
+    items: docStatesOf(recordTypeKey, job, uploaded),
     missing: missingDocsOf(recordTypeKey, job, uploaded),
   };
 }

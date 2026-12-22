@@ -266,19 +266,29 @@ export default function JobDrawer({ target, numberLabel, onClose, onAction, onSt
               }
             >
               <ul className="tw:m-0 tw:grid tw:list-none tw:grid-cols-2 tw:gap-x-3 tw:gap-y-0.5 tw:p-0">
-                {summary.documents.required.map((label) => {
-                  const missing = summary.documents.missing.includes(label)
-                  return (
-                    <li key={label} className="tw:flex tw:items-center tw:gap-1 tw:text-[12px]">
-                      {missing ? (
-                        <FileWarning className="tw:size-3.5 tw:text-amber-600" />
-                      ) : (
-                        <CircleCheck className="tw:size-3.5 tw:text-emerald-600" />
-                      )}
-                      <span className={missing ? 'tw:text-amber-700 tw:dark:text-amber-400' : ''}>{label}</span>
-                    </li>
-                  )
-                })}
+                {summary.documents.items.map(({ key, label, state, hint }) => (
+                  <li key={key} title={hint || undefined} className="tw:flex tw:items-center tw:gap-1 tw:text-[12px]">
+                    {state === 'missing' ? (
+                      <FileWarning className="tw:size-3.5 tw:text-amber-600" />
+                    ) : state === 'later' ? (
+                      <CircleDashed className="tw:size-3.5 tw:text-muted-foreground" />
+                    ) : (
+                      <CircleCheck className="tw:size-3.5 tw:text-emerald-600" />
+                    )}
+                    <span
+                      className={
+                        state === 'missing'
+                          ? 'tw:text-amber-700 tw:dark:text-amber-400'
+                          : state === 'later'
+                            ? 'tw:text-muted-foreground'
+                            : ''
+                      }
+                    >
+                      {label}
+                      {state === 'later' && <span className="tw:text-[10px]"> · not yet</span>}
+                    </span>
+                  </li>
+                ))}
               </ul>
               {summary.documents.uploaded.length > 0 && (
                 <div className="tw:mt-1.5 tw:flex tw:flex-wrap tw:gap-1">
