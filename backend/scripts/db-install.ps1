@@ -6,8 +6,8 @@
   Every script only ADDS what is missing (new df_ tables, columns, indexes) and never changes an old table, so it is
   safe to run again and again: a second run changes nothing.
 
-  Login: Windows login by default (the PC's admin user on the SQL Server); or a SQL admin with -SqlUser
-  (the password is asked, or DB_ADMIN_USER / DB_ADMIN_PASSWORD in backend/.env are used).
+  Login (nothing to type): DB_ADMIN_USER / DB_ADMIN_PASSWORD from backend/.env when set, else the app's own
+  DB_USER / DB_PASSWORD, else the Windows login. -SqlUser <name> picks another SQL login (its password is asked).
 
   Examples:
     npm run db:install
@@ -22,6 +22,31 @@ param(
 $ErrorActionPreference = 'Stop'
 $backend = Split-Path -Parent $PSScriptRoot
 $sqlDir = Join-Path $backend 'db\sql'
+
+# runs sqlcmd; its error lines come back as plain text (Windows PowerShell would stop on them otherwise)
+function Invoke-Sqlcmd2 {
+  $ErrorActionPreference = 'Continue'
+  $lines = & sqlcmd @args 2>&1 | ForEach-Object { "$_" }
+  return @{ ok = ($LASTEXITCODE -eq 0); lines = @($lines) }
+}
+
+# a plain next step for the usual login problems
+function Show-LoginHint($lines) {
+  $text = $lines -join ' '
+  if ($text -match 'untrusted domain|Integrated authentication') {
+    Write-Host '    The SQL Server is on another PC and does not accept this Windows login.' -ForegroundColor Yellow
+    Write-Host '    Run it with a SQL admin login:  powershell -ExecutionPolicy Bypass -File scripts\db-install.ps1 -SqlUser sa' -ForegroundColor Yellow
+    Write-Host '    (or put DB_ADMIN_USER / DB_ADMIN_PASSWORD in backend\.env and run npm run db:install again)' -ForegroundColor Yellow
+  } elseif ($text -match 'Login failed') {
+    Write-Host '    The login or password is wrong, or that login has no access to this database.' -ForegroundColor Yellow
+  } elseif ($text -match 'CREATE TABLE permission denied|permission denied') {
+    Write-Host "    The login $SqlUser may not create tables or indexes. Either give it the right once in SSMS" -ForegroundColor Yellow
+    Write-Host "    (e.g. ALTER ROLE db_ddladmin ADD MEMBER [$SqlUser]; on this database), or put a SQL admin in" -ForegroundColor Yellow
+    Write-Host '    backend\.env as DB_ADMIN_USER / DB_ADMIN_PASSWORD. Then run npm run db:install again.' -ForegroundColor Yellow
+  } elseif ($text -match 'certificate|SSL Provider|network-related|server was not found') {
+    Write-Host '    The SQL Server could not be reached. Check DB_HOST / DB_INSTANCE_NAME / DB_PORT in backend\.env and the network.' -ForegroundColor Yellow
+  }
+}
 
 function Fail($text) {
   Write-Host "`n[DB install] $text" -ForegroundColor Red
@@ -49,16 +74,28 @@ if (-not (Get-Command sqlcmd -ErrorAction SilentlyContinue)) {
   Fail 'sqlcmd is not installed. Install "sqlcmd" (Microsoft) or run the files in db\sql with SSMS.'
 }
 
-# ---- admin login: Windows by default; SQL login from -SqlUser or DB_ADMIN_USER ----
-if (-not $SqlUser -and $settings['DB_ADMIN_USER']) { $SqlUser = $settings['DB_ADMIN_USER'] }
-$login = @('-E')
+# ---- login, with no typing: -SqlUser (asks the password), else DB_ADMIN_USER, else the app's own DB_USER /
+# DB_PASSWORD from backend/.env, else the Windows login ----
+$password = ''
+$usesAppLogin = $false
 if ($SqlUser) {
-  $password = $settings['DB_ADMIN_PASSWORD']
-  if (-not $password -or $SqlUser -ne $settings['DB_ADMIN_USER']) {
+  if ($SqlUser -eq $settings['DB_ADMIN_USER'] -and $settings['DB_ADMIN_PASSWORD']) { $password = $settings['DB_ADMIN_PASSWORD'] }
+  elseif ($SqlUser -eq $appUser -and $settings['DB_PASSWORD']) { $password = $settings['DB_PASSWORD'] }
+  else {
     $secure = Read-Host "Password of SQL login $SqlUser" -AsSecureString
     $password = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
   }
-  # sqlcmd reads the password from SQLCMDPASSWORD, so it is never on the command line
+} elseif ($settings['DB_ADMIN_USER']) {
+  $SqlUser = $settings['DB_ADMIN_USER']
+  $password = $settings['DB_ADMIN_PASSWORD']
+} elseif ($appUser) {
+  $SqlUser = $appUser
+  $password = $settings['DB_PASSWORD']
+}
+$usesAppLogin = $SqlUser -and $SqlUser -eq $appUser
+$login = @('-E')
+if ($SqlUser) {
+  # sqlcmd reads the password from SQLCMDPASSWORD, so it is never on the command line or on screen
   $env:SQLCMDPASSWORD = $password
   $login = @('-U', $SqlUser)
 }
@@ -78,18 +115,19 @@ $files = Get-ChildItem $sqlDir -Filter '*.sql' | Sort-Object Name
 if (-not $files) { Fail "No .sql files in $sqlDir" }
 foreach ($file in $files) {
   Write-Host "[DB install] $($file.Name) ..." -NoNewline
-  $output = & sqlcmd @base -i $file.FullName 2>&1
-  if ($LASTEXITCODE -ne 0) {
+  $result = Invoke-Sqlcmd2 @base -i $file.FullName
+  if (-not $result.ok) {
     Write-Host ' failed' -ForegroundColor Red
-    $output | ForEach-Object { Write-Host "    $_" }
+    $result.lines | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "    $_" }
+    Show-LoginHint $result.lines
     Fail "Stopped at $($file.Name). The files before it are done; fix the problem and run again."
   }
   Write-Host ' ok' -ForegroundColor Green
-  $output | Where-Object { "$_".Trim() } | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
+  $result.lines | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
 }
 
 # ---- 2. the app login may read / write every df_ table (only the df_ tables of the new app) ----
-if ($appUser) {
+if ($appUser -and -not $usesAppLogin) {
   $grant = @"
 SET NOCOUNT ON;
 DECLARE @user sysname = N'$($appUser.Replace("'", "''"))';
@@ -104,14 +142,17 @@ BEGIN
   PRINT 'App login ' + @user + ' may read / write the df_ tables.';
 END;
 "@
-  $output = & sqlcmd @base -Q $grant 2>&1
-  if ($LASTEXITCODE -ne 0) { $output | ForEach-Object { Write-Host "    $_" }; Fail 'Could not give the app login its rights.' }
-  $output | Where-Object { "$_".Trim() } | ForEach-Object { Write-Host "[DB install] $_" }
+  $result = Invoke-Sqlcmd2 @base -Q $grant
+  if (-not $result.ok) {
+    $result.lines | ForEach-Object { Write-Host "    $_" }
+    Fail 'Could not give the app login its rights.'
+  }
+  $result.lines | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "[DB install] $_" }
 }
 
 # ---- 3. what is there now ----
 $check = "SET NOCOUNT ON; SELECT name FROM sys.tables WHERE name LIKE N'df[_]%' ORDER BY name;"
-$tables = & sqlcmd @base -h -1 -W -Q $check 2>&1 | Where-Object { "$_".Trim() }
+$tables = (Invoke-Sqlcmd2 @base -h -1 -W -Q $check).lines | Where-Object { $_.Trim() }
 Write-Host "[DB install] Docuflow tables in $($dbName): $($tables -join ', ')"
 Write-Host "[DB install] Done. Start the server now (pm2 restart / npm start)." -ForegroundColor Green
 $env:SQLCMDPASSWORD = $null
