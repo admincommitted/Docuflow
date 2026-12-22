@@ -109,6 +109,9 @@ export default function SelectField({
                 >
                   {option.label}
                 </Text>
+                {option.hint ? (
+                  <Text className="text-[11px] text-muted">{option.hint}</Text>
+                ) : null}
                 {active ? <Check size={16} color={colors.primary} /> : null}
               </Pressable>
             );

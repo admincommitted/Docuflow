@@ -22,6 +22,18 @@ export async function fetchAnalyticsSummary({ from, to, client = '', party = '',
   return data.data
 }
 
+/** Analytics filter: every agent of all years, [{ name, count }]. */
+export async function fetchAgents() {
+  const { data } = await axiosInstance.get('/dashboard/analytics/agents')
+  return data.data.agents
+}
+
+/** Analytics filter: every importer / exporter one agent ever had, [{ name, count }]. */
+export async function fetchImportersOf(client) {
+  const { data } = await axiosInstance.get('/dashboard/analytics/importers', { params: { client } })
+  return data.data.importers
+}
+
 /** Analytics: per year and month (old Yearly Volume). type Import | Export, via Both | Air | Sea. */
 export async function fetchYearlyVolume({ type, via }) {
   const { data } = await axiosInstance.get('/dashboard/analytics/yearly', { params: { type, via } })

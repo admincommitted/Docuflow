@@ -42,11 +42,19 @@ const yearlyQuery = z.object({
   via: z.enum(['Both', 'Air', 'Sea']).default('Both'),
   refresh,
 });
+const importersQuery = z.object({ client: z.string().trim().min(1).max(500) });
 const pendingQuery = z.object({ refresh });
 
 router.get('/summary', canView, validate({ query: summaryQuery }), async (req, res) => {
   const { from, to, client, party, port, again } = req.valid.query;
   ApiResponse.success(res, await analytics.getSummary({ from, to, client, party, port, force: again === '1' }));
+});
+// the filter's two lists: every agent, and every importer / exporter of one agent (all years)
+router.get('/agents', canView, async (req, res) => {
+  ApiResponse.success(res, await analytics.getAgents());
+});
+router.get('/importers', canView, validate({ query: importersQuery }), async (req, res) => {
+  ApiResponse.success(res, await analytics.getImportersOf(req.valid.query.client));
 });
 router.get('/yearly', canView, validate({ query: yearlyQuery }), async (req, res) => {
   const { type, via, refresh: again } = req.valid.query;

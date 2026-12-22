@@ -45,7 +45,6 @@ const NO_FILTER = {
   period: "30",
   from: "",
   to: "",
-  agent: "", // the first box: an agent (client) or an importer / exporter of its own
   client: "",
   party: "",
   port: "",
@@ -122,10 +121,12 @@ const MONEY_KEYS = [
 const moneyOf = (split, type) =>
   Object.fromEntries(MONEY_KEYS.map((key) => [key, split?.[type]?.[key] ?? 0]));
 // the names of both lists (Import and Export) once each, busiest first
+const NOT_NAMES = new Set(["Name not read", "Not known"]);
 const namesOf = (split) => {
   const counts = new Map();
   for (const row of [...(split?.Import ?? []), ...(split?.Export ?? [])])
-    counts.set(row.name, (counts.get(row.name) ?? 0) + row.count);
+    if (!NOT_NAMES.has(row.name))
+      counts.set(row.name, (counts.get(row.name) ?? 0) + row.count);
   return [...counts]
     .sort((a, b) => b[1] - a[1])
     .map(([name, count]) => ({
@@ -133,6 +134,35 @@ const namesOf = (split) => {
       label: name,
       hint: `${count} jobs`,
     }));
+};
+/** the period's names first, then the names of other periods: a list never hides a name for having no job now */
+const withOlder = (inPeriod, everyone) => {
+  const listed = new Set(inPeriod.map((option) => option.value));
+  return [
+    ...inPeriod,
+    ...(everyone ?? [])
+      .filter((row) => !listed.has(row.name))
+      .map((row) => ({
+        value: row.name,
+        label: row.name,
+        hint: "none in this period",
+      })),
+  ];
+};
+/** the last 12 calendar months, this one last; a month with no job is 0 */
+const lastMonths = (rows) => {
+  const [year, month] = todayIso().split("-").map(Number);
+  return Array.from({ length: 12 }, (_, index) => {
+    const at = year * 12 + (month - 1) - (11 - index);
+    const y = Math.floor(at / 12);
+    const m = (at % 12) + 1;
+    return {
+      key: `${y}-${m}`,
+      label: `${MONTHS[m - 1]} ${y}`,
+      short: MONTHS[m - 1],
+      value: rows.find((row) => row.year === y && row.month === m)?.count ?? 0,
+    };
+  });
 };
 
 export const chartQueries = {
@@ -172,6 +202,16 @@ export const chartQueries = {
       staleTime: 5 * 60_000,
     };
   },
+  agents: {
+    queryKey: ["analytics", "agents"],
+    queryFn: () => analyticsApi.agents(),
+    staleTime: 30 * 60_000,
+  },
+  importers: (client) => ({
+    queryKey: ["analytics", "importers", client],
+    queryFn: () => analyticsApi.importers(client),
+    staleTime: 30 * 60_000,
+  }),
   yearly: (type) => ({
     queryKey: ["analytics", "yearly", type],
     queryFn: () => analyticsApi.yearly(type, false),
@@ -302,16 +342,22 @@ export default function HomeCharts() {
   });
   const optionsFrom =
     draftPeriod && !isDefault(draftPeriod) ? periodAll.data : all.data;
-  const clientOptions = useMemo(
-    () => namesOf(optionsFrom?.clients),
-    [optionsFrom],
+  // the first box: agents only, every one of them
+  const agents = useQuery({ ...chartQueries.agents, enabled: Boolean(draft) });
+  const agentOptions = useMemo(
+    () => withOlder(namesOf(optionsFrom?.clients), agents.data),
+    [optionsFrom, agents.data],
   );
   const partyOptionsAll = useMemo(
     () => namesOf(optionsFrom?.parties),
     [optionsFrom],
   );
   const portOptions = useMemo(() => namesOf(optionsFrom?.ports), [optionsFrom]);
-  // the chosen client's own importers / exporters
+  // the second box: every importer / exporter the chosen agent ever had, with its jobs of the period
+  const importers = useQuery({
+    ...chartQueries.importers(draft?.client ?? ""),
+    enabled: Boolean(draft?.client),
+  });
   const ofClient = useQuery({
     ...chartQueries.view({
       ...(draftPeriod ?? NO_FILTER),
@@ -320,44 +366,21 @@ export default function HomeCharts() {
     enabled: Boolean(draftPeriod && draft?.client),
   });
   const clientParties = useMemo(
-    () => namesOf(ofClient.data?.parties),
-    [ofClient.data],
+    () =>
+      ofClient.data
+        ? withOlder(namesOf(ofClient.data.parties), importers.data)
+        : (importers.data ?? []).map(({ name }) => ({
+            value: name,
+            label: name,
+          })),
+    [ofClient.data, importers.data],
   );
-  // the first box: every agent, then every importer / exporter that is not an agent itself
-  const agentOptions = useMemo(() => {
-    const agents = new Set(clientOptions.map((option) => option.value));
-    return [
-      ...clientOptions.map((option) => ({
-        ...option,
-        hint: `Agent · ${option.hint}`,
-      })),
-      ...partyOptionsAll.filter((option) => !agents.has(option.value)),
-    ];
-  }, [clientOptions, partyOptionsAll]);
-  // the second box: the agent's importers; an importer of its own (or an agent with none) is itself
-  const agentAlone = Boolean(draft?.agent) && !draft?.client;
-  const noneUnder =
-    Boolean(draft?.client) && !ofClient.isLoading && !clientParties.length;
-  const partyOptions =
-    agentAlone || noneUnder
-      ? [{ value: draft.agent, label: draft.agent }]
-      : draft?.client
-        ? clientParties
-        : partyOptionsAll;
-  // one importer under the agent: picked for you
+  const partyOptions = draft?.client ? clientParties : partyOptionsAll;
+  // an agent with one importer: picked for you
   const only =
-    draft?.client && clientParties.length === 1 ? clientParties[0].value : "";
+    draft?.client && importers.data?.length === 1 ? importers.data[0].name : "";
   if (only && draft.party !== only)
     setDraft((current) => ({ ...current, party: only }));
-  const pickAgent = (agent) => {
-    const isAgent = clientOptions.some((option) => option.value === agent);
-    setDraft((current) => ({
-      ...current,
-      agent,
-      client: isAgent ? agent : "",
-      party: isAgent ? "" : agent,
-    }));
-  };
   const problem = draft ? rangeProblem(draft) : null;
   // a filter whose jobs are all of the other type (an exporter while on Import): move to that tab, once per answer
   const [seen, setSeen] = useState(null);
@@ -388,13 +411,7 @@ export default function HomeCharts() {
     [summary.data, type],
   );
   const months = useMemo(
-    () =>
-      (yearly.data?.rows ?? []).slice(-12).map((row) => ({
-        key: `${row.year}-${row.month}`,
-        label: `${MONTHS[row.month - 1]} ${row.year}`,
-        short: MONTHS[row.month - 1],
-        value: row.count,
-      })),
+    () => (yearly.data ? lastMonths(yearly.data.rows) : []),
     [yearly.data],
   );
   const dayTotal = perDay.reduce((sum, day) => sum + day.value, 0);
@@ -440,9 +457,7 @@ export default function HomeCharts() {
                       : {
                           ...current,
                           [key]: "",
-                          ...(key === "client" && { party: "", agent: "" }),
-                          ...(key === "party" &&
-                            !current.client && { agent: "" }),
+                          ...(key === "client" && { party: "" }),
                         },
                   )
                 }
@@ -506,7 +521,11 @@ export default function HomeCharts() {
           {!filter.client && !filter.party && !filter.port ? (
             <ChartCard
               title="Top clients (agents)"
-              note={periodLabel(filter, perDay.length)}
+              note={`${periodLabel(filter, perDay.length)}${
+                summary.data.noAgent?.[type]
+                  ? ` · ${summary.data.noAgent[type].toLocaleString("en-IN")} jobs have no agent filled in`
+                  : ""
+              }`}
             >
               <BarList data={top(summary.data.clients?.[type])} unit="jobs" />
             </ChartCard>
@@ -627,50 +646,38 @@ export default function HomeCharts() {
             </FilterGroup>
             <FilterGroup title="Agent">
               <SelectField
-                title="Agent / importer / exporter"
-                placeholder="All · search a name"
-                value={draft.agent}
-                options={withAll("All", agentOptions)}
-                onChange={pickAgent}
+                title="Agent"
+                placeholder="All agents · search a name"
+                value={draft.client}
+                options={withAll("All agents", agentOptions)}
+                onChange={(client) =>
+                  setDraft((current) => ({ ...current, client, party: "" }))
+                }
               />
             </FilterGroup>
             <FilterGroup
               title={
-                draft.client && !noneUnder
-                  ? `Importer / exporter under this agent${ofClient.isLoading ? "" : ` (${clientParties.length})`}`
+                draft.client
+                  ? `Importer / exporter of this agent${importers.data ? ` (${importers.data.length})` : ""}`
                   : "Importer / exporter"
               }
             >
               <SelectField
                 title="Importer / exporter"
                 placeholder={
-                  draft.client && ofClient.isLoading
+                  draft.client && importers.isLoading
                     ? "Loading this agent’s names…"
                     : "All of them · search a name"
                 }
-                // an importer of its own, or an agent with none under it: the same name
-                value={agentAlone || noneUnder ? draft.agent : draft.party}
-                options={
-                  agentAlone || noneUnder
-                    ? partyOptions
-                    : withAll(
-                        draft.client
-                          ? "All under this agent"
-                          : "All importers / exporters",
-                        partyOptions,
-                      )
-                }
+                value={draft.party}
+                options={withAll(
+                  draft.client
+                    ? "All of this agent"
+                    : "All importers / exporters",
+                  partyOptions,
+                )}
                 onChange={(party) =>
-                  setDraft((current) =>
-                    agentAlone || noneUnder
-                      ? current
-                      : // an importer picked with no agent: the agent box shows it too
-                        {
-                          ...current,
-                          party,
-                          ...(!current.client && { agent: party }),
-                        },
-                  )
+                  setDraft((current) => ({ ...current, party }))
                 }
               />
             </FilterGroup>
@@ -687,8 +694,8 @@ export default function HomeCharts() {
             </FilterGroup>
             <Text className="text-xs text-muted">
               An agent shows all its importers together; pick one of them to see
-              only that one. An importer of its own is picked in both boxes. A
-              port alone shows each party that came there.
+              only that one. Jobs with no agent filled in come only under their
+              importer. A port alone shows each party that came there.
             </Text>
           </>
         ) : null}

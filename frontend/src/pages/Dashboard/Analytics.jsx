@@ -64,7 +64,13 @@ import { clearApiCache, errorMessage } from '@/utils/axiosInstance'
 import { daysAgo, toDate, today } from '@/utils/dates'
 import { exportCsv } from '@/utils/fileDownload'
 import { usePagedRows } from '@/pages/Masters/shared'
-import { fetchAnalyticsSummary, fetchPendingAgeing, fetchYearlyVolume } from './dashboardApi'
+import {
+  fetchAgents,
+  fetchAnalyticsSummary,
+  fetchImportersOf,
+  fetchPendingAgeing,
+  fetchYearlyVolume,
+} from './dashboardApi'
 
 // Dashboard > Analytics (old Reports: Charts, Yearly Volume, Client Volume). Each section loads on its own, in parallel.
 
@@ -89,8 +95,7 @@ const shortDate = (ymd) => `${ymd.slice(8, 10)} ${MONTHS[+ymd.slice(5, 7) - 1]}`
 const shortName = (name, size = 26) => (name.length > size ? `${name.slice(0, size - 1)}…` : name)
 
 const AXIS = { fontSize: 11, fill: 'var(--muted-foreground)' }
-// agent = the first box: an agent (client) or an importer / exporter of its own
-const NO_FILTER = { agent: '', client: '', party: '', port: '' }
+const NO_FILTER = { client: '', party: '', port: '' }
 const FILTER_KEYS = [
   ['client', 'Agent'],
   ['party', 'Importer / exporter'],
@@ -107,13 +112,24 @@ const yearOf = (range) =>
   YEARS.find((year) => range.from === yearRange(year).from && range.to === yearRange(year).to) || ''
 
 // the names of both lists (Import and Export) once each, busiest first, as search options
+const NOT_NAMES = new Set(['Name not read', 'Not known'])
 function namesOf(split) {
   const counts = new Map()
   for (const row of [...(split?.Import || []), ...(split?.Export || [])])
-    counts.set(row.name, (counts.get(row.name) || 0) + row.count)
+    if (!NOT_NAMES.has(row.name)) counts.set(row.name, (counts.get(row.name) || 0) + row.count)
   return [...counts]
     .sort((a, b) => b[1] - a[1])
     .map(([name, count]) => ({ value: name, label: name, hint: `${fmt(count)} jobs` }))
+}
+// the range's names first, then the names of other periods: a list never hides a name for having no job now
+function withOlder(inRange, everyone) {
+  const listed = new Set(inRange.map((option) => option.value))
+  return [
+    ...inRange,
+    ...(everyone || [])
+      .filter((row) => !listed.has(row.name))
+      .map((row) => ({ value: row.name, label: row.name, hint: 'none in these dates' })),
+  ]
 }
 
 /**
@@ -132,35 +148,23 @@ function FilterDialog({ open, onOpenChange, value, onApply, options, range }) {
   const ofClient = useSection(open && draft.client ? `${range.from}|${range.to}|client|${draft.client}` : 'none', () =>
     open && draft.client ? fetchAnalyticsSummary({ ...range, client: draft.client }) : null,
   )
-  const clientParties = useMemo(() => namesOf(ofClient.data?.parties), [ofClient.data])
-  // the first box: every agent, then every importer / exporter that is not an agent itself
-  const agentOptions = useMemo(() => {
-    const agents = new Set(options.clients.map((option) => option.value))
-    return [
-      ...options.clients.map((option) => ({ ...option, hint: `Agent · ${option.hint}` })),
-      ...options.parties.filter((option) => !agents.has(option.value)),
-    ]
-  }, [options])
-  // the second box: the agent's importers; an importer of its own (or an agent with none) is itself
-  const agentAlone = Boolean(draft.agent) && !draft.client
-  const noneUnder = Boolean(draft.client) && !ofClient.loading && !clientParties.length
-  const sameName = agentAlone || noneUnder
-  const partyOptions = sameName
-    ? [{ value: draft.agent, label: draft.agent }]
-    : draft.client
-      ? clientParties
-      : options.parties
-  const pickAgent = (agent) => {
-    const isAgent = options.clients.some((option) => option.value === agent)
-    setDraft((current) => ({
-      ...current,
-      agent: agent || '',
-      client: isAgent ? agent : '',
-      party: isAgent ? '' : agent || '',
-    }))
-  }
-  // a client with one importer (a direct client): that one is the importer
-  const only = draft.client && !ofClient.loading && clientParties.length === 1 ? clientParties[0].value : ''
+  // the first box: agents only, every one of them
+  const agents = useSection(open ? 'agents' : 'none', () => (open ? fetchAgents() : null))
+  const agentOptions = useMemo(() => withOlder(options.clients, agents.data), [options.clients, agents.data])
+  // the second box: every importer / exporter the chosen agent ever had, with its jobs of the range
+  const importers = useSection(open && draft.client ? `importers|${draft.client}` : 'none', async () =>
+    open && draft.client ? { client: draft.client, names: await fetchImportersOf(draft.client) } : null,
+  )
+  // just after another agent is picked both still hold the agent before: only the picked agent's answer counts
+  const everyName = importers.data?.client === draft.client ? importers.data.names : null
+  const rangeNames = ofClient.data?.client === draft.client ? ofClient.data.parties : null
+  const loadingNames = Boolean(draft.client) && ((!everyName && importers.loading) || (!rangeNames && ofClient.loading))
+  const partyOptions = useMemo(
+    () => (draft.client ? withOlder(namesOf(rangeNames), everyName) : options.parties),
+    [draft.client, rangeNames, everyName, options.parties],
+  )
+  // an agent with one importer (a direct client): that one is the importer
+  const only = draft.client && everyName?.length === 1 ? everyName[0].name : ''
   if (only && draft.party !== only) setDraft((current) => ({ ...current, party: only }))
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -174,34 +178,24 @@ function FilterDialog({ open, onOpenChange, value, onApply, options, range }) {
             <FormField label="Agent">
               <SearchSelect
                 options={agentOptions}
-                value={draft.agent}
-                onValueChange={pickAgent}
-                placeholder="All · search an agent, importer or exporter"
+                value={draft.client}
+                onValueChange={(client) => setDraft((current) => ({ ...current, client: client || '', party: '' }))}
+                placeholder="All agents · search a name"
               />
             </FormField>
             <FormField
               label={
-                draft.client && !noneUnder
-                  ? `Importer / exporter under this agent${ofClient.loading ? '' : ` (${fmt(clientParties.length)})`}`
+                draft.client
+                  ? `Importer / exporter of this agent${everyName ? ` (${fmt(everyName.length)})` : ''}`
                   : 'Importer / exporter'
               }
             >
               <SearchSelect
                 options={partyOptions}
-                // an importer of its own, or an agent with none under it: the same name
-                value={sameName ? draft.agent : draft.party}
-                disabled={sameName || (Boolean(draft.client) && ofClient.loading)}
-                onValueChange={(party) =>
-                  setDraft((current) => ({
-                    ...current,
-                    party: party || '',
-                    // an importer picked with no agent: the agent box shows it too
-                    ...(!current.client && { agent: party || '' }),
-                  }))
-                }
-                placeholder={
-                  draft.client && ofClient.loading ? 'Loading this agent’s names…' : 'All of them · search a name'
-                }
+                value={draft.party}
+                disabled={loadingNames}
+                onValueChange={(party) => setDraft((current) => ({ ...current, party: party || '' }))}
+                placeholder={loadingNames ? 'Loading this agent’s names…' : 'All of them · search a name'}
               />
             </FormField>
             <FormField label="Port code">
@@ -214,8 +208,8 @@ function FilterDialog({ open, onOpenChange, value, onApply, options, range }) {
               />
             </FormField>
             <p className="tw:m-0 tw:text-[11px] tw:text-muted-foreground">
-              An agent shows all its importers / exporters together; pick one of them to see only that one. An importer
-              of its own is picked in both boxes. A port alone lists each party that came there.
+              An agent shows all its importers / exporters together; pick one of them to see only that one. Jobs with no
+              agent filled in come only under their importer. A port alone lists each party that came there.
             </p>
           </div>
         </DialogBody>
@@ -906,8 +900,7 @@ export default function Analytics() {
                 setFilter((current) => ({
                   ...current,
                   [key]: '',
-                  ...(key === 'client' && { party: '', agent: '' }),
-                  ...(key === 'party' && !current.client && { agent: '' }),
+                  ...(key === 'client' && { party: '' }),
                 }))
               }
               className="tw:inline-flex tw:max-w-full tw:cursor-pointer tw:items-center tw:gap-1 tw:rounded-full tw:border tw:border-primary/40 tw:bg-primary/10 tw:px-2 tw:py-0.5 tw:hover:bg-primary/20"

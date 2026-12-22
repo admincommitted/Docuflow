@@ -52,6 +52,7 @@ function daysBetween(from, to) {
 }
 
 const clean = (value) => String(value ?? '').trim();
+const oneSpace = (value) => clean(value).replace(/\s+/g, ' ');
 const byCount = (a, b) => b.count - a.count || a.name.localeCompare(b.name);
 
 /**
@@ -73,7 +74,107 @@ function dayListOf(from, to) {
 // the old app leaves 'Select Name' in clientName when no client was picked
 const NO_CLIENT = new Set(['', 'SELECT NAME']);
 
-async function readSummary(from, to, client = '', party = '', port = '') {
+// "AVL INDIA PVT.LTD." and "AVL India Private Limited" -> the same text
+const sameText = (name) =>
+  name
+    .toUpperCase()
+    .replace(/\bPVT\b/g, 'PRIVATE')
+    .replace(/\bLTD\b/g, 'LIMITED')
+    .replace(/^M\/S\b/, '')
+    .replace(/[^A-Z0-9]/g, '');
+
+/**
+ * One company is typed in several ways; its spellings are counted together under the most used one.
+ * needCode: same text is not enough, the spellings must also share an IEC ("S.S. INTERNATIONAL" and
+ * "SS INTERNATIONAL" are two companies).
+ */
+function nameBook(rows, needCode) {
+  const spellings = new Map(); // upper-case name -> { name, raws, codes, count }
+  for (const { raw, code, count } of rows) {
+    const name = oneSpace(raw);
+    if (!name) continue;
+    const id = name.toUpperCase();
+    const item = spellings.get(id) || { name, raws: new Set(), codes: new Set(), count: 0 };
+    item.raws.add(raw);
+    if (code) item.codes.add(code);
+    item.count += count;
+    spellings.set(id, item);
+  }
+  const groupsOf = new Map(); // same text -> companies
+  const company = new Map(); // upper-case name -> its company
+  for (const [id, item] of [...spellings].sort((a, b) => b[1].count - a[1].count)) {
+    const text = sameText(item.name) || id;
+    const groups = groupsOf.get(text) || [];
+    let group = groups.find((other) => !needCode || [...item.codes].some((code) => other.codes.has(code)));
+    if (!group) {
+      group = { label: item.name, raws: new Set(), codes: new Set() };
+      groups.push(group);
+      groupsOf.set(text, groups);
+    }
+    for (const raw of item.raws) group.raws.add(raw);
+    for (const code of item.codes) group.codes.add(code);
+    company.set(id, group);
+  }
+  const find = (name) => company.get(oneSpace(name).toUpperCase());
+  return {
+    labelOf: (name) => find(name)?.label ?? oneSpace(name),
+    spellingsOf: (name) => [...(find(name)?.raws ?? [name])],
+  };
+}
+
+/** Every agent and importer / exporter name of the jobs, and each agent's importers (all years). */
+async function readNames() {
+  const rows = await execObjects(sql`
+    SELECT clientName AS client, ImporterExporter_Name AS party, IEC AS iec, COUNT(*) AS n
+    FROM Email_Configuration
+    WHERE Record_Type IN ('Import', 'Export')
+    GROUP BY clientName, ImporterExporter_Name, IEC`);
+  const clients = nameBook(
+    rows
+      .filter((row) => !NO_CLIENT.has(oneSpace(row.client).toUpperCase()))
+      .map((row) => ({ raw: row.client, count: Number(row.n) || 0 })),
+    false,
+  );
+  const parties = nameBook(
+    rows.map((row) => ({
+      raw: row.party,
+      code: clean(row.iec).split('/')[0].toUpperCase(),
+      count: Number(row.n) || 0,
+    })),
+    true,
+  );
+  const agents = new Map(); // agent -> { count, importers: Map(name -> count) }
+  for (const row of rows) {
+    if (NO_CLIENT.has(oneSpace(row.client).toUpperCase())) continue;
+    const agent = clients.labelOf(row.client);
+    const item = agents.get(agent) || { count: 0, importers: new Map() };
+    const count = Number(row.n) || 0;
+    const party = parties.labelOf(row.party);
+    item.count += count;
+    if (party) item.importers.set(party, (item.importers.get(party) || 0) + count);
+    agents.set(agent, item);
+  }
+  return { clients, parties, agents };
+}
+
+const getNames = ({ force = false } = {}) => cached('names', readNames, force);
+
+const countList = (entries) => entries.map(([name, count]) => ({ name, count })).sort(byCount);
+
+/** The filter's agents: every agent of all years, with all its jobs. */
+export async function getAgents() {
+  const { agents } = await getNames();
+  return { agents: countList([...agents].map(([name, item]) => [name, item.count])) };
+}
+
+/** Every importer / exporter an agent ever had, with its jobs under this agent. */
+export async function getImportersOf(client) {
+  const { agents, clients } = await getNames();
+  return { client, importers: countList([...(agents.get(clients.labelOf(client))?.importers ?? [])]) };
+}
+
+async function readSummary(from, to, client = '', party = '', port = '', force = false) {
+  const names = await getNames({ force });
   const { days, dayList } = dayListOf(from, to);
   // the same days a year before, to compare: read in the same pass (the table has no date index, so every read is a
   // whole-table scan; one scan for both years instead of three)
@@ -89,8 +190,8 @@ async function readSummary(from, to, client = '', party = '', port = '') {
       FROM Email_Configuration
       WHERE (BE_Or_SE_Date IN (${dayList}) OR BE_Or_SE_Date IN (${beforeList}))
         AND Record_Type IN ('Import', 'Export')
-        ${clientFilter(client)}
-        ${partyFilter(party)}
+        ${nameFilter(sql`clientName`, client && names.clients.spellingsOf(client))}
+        ${nameFilter(sql`ImporterExporter_Name`, party && names.parties.spellingsOf(party))}
         ${portFilter(port)}
     ) jobs
     GROUP BY GROUPING SETS ((now, type, day), (now, type, party), (now, type, port), (now, type, origin),
@@ -98,6 +199,7 @@ async function readSummary(from, to, client = '', party = '', port = '') {
 
   const perDay = new Map(days.map((day) => [ymdToDmy(day), { date: day, Import: 0, Export: 0 }]));
   const groups = { party: new Map(), port: new Map(), origin: new Map(), client: new Map() };
+  const noAgent = { Import: 0, Export: 0 }; // jobs of the range with no agent filled in
   const shipmentsBefore = { Import: 0, Export: 0 };
   const jobs = { now: new Map(), before: new Map() }; // "BE no|date" -> type
   const add = (map, type, name, count) => {
@@ -120,13 +222,14 @@ async function readSummary(from, to, client = '', party = '', port = '') {
         const day = perDay.get(clean(row.day));
         if (day) day[row.type] += count;
       }
-    } else if (!now) continue; // last year: only the jobs and the shipment count above
-    else if (!row.gp) add(groups.party, row.type, clean(row.party).replace(/\s+/g, ' ') || 'Name not read', count);
+    } else if (!now)
+      continue; // last year: only the jobs and the shipment count above
+    else if (!row.gp) add(groups.party, row.type, names.parties.labelOf(row.party) || 'Name not read', count);
     else if (!row.go) add(groups.port, row.type, clean(row.port) || 'Not known', count);
     else if (!row.gc) add(groups.origin, row.type, clean(row.origin) || 'Not known', count);
     else if (!row.gk) {
-      const name = clean(row.client).replace(/\s+/g, ' ');
-      if (!NO_CLIENT.has(name.toUpperCase())) add(groups.client, row.type, name, count);
+      if (NO_CLIENT.has(oneSpace(row.client).toUpperCase())) noAgent[row.type] += count;
+      else add(groups.client, row.type, names.clients.labelOf(row.client), count);
     }
   }
   const split = (map) => {
@@ -148,6 +251,7 @@ async function readSummary(from, to, client = '', party = '', port = '') {
     port: port || null,
     perDay: [...perDay.values()],
     clients: split(groups.client),
+    noAgent,
     parties: split(groups.party),
     ports: split(groups.port),
     origins: split(groups.origin),
@@ -222,17 +326,15 @@ async function readMoney(jobs, from, to) {
   return result;
 }
 
-// the party name as the lists show it (spaces made single); CAST keeps the compare on varchar (see the note above)
-const partyFilter = (party) =>
-  party
-    ? sql`AND LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(ImporterExporter_Name, CHAR(9), ' '), '  ', ' '), '  ', ' '))) = CAST(${party} AS varchar(500))`
-    : sql``
-// the agent as the old app saved it on the job (clientName, spaces made single as the lists show it)
-const clientFilter = (client) =>
-  client
-    ? sql`AND LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(clientName, CHAR(9), ' '), '  ', ' '), '  ', ' '))) = CAST(${client} AS varchar(500))`
-    : sql``
-const portFilter = (port) => (port ? sql`AND LTRIM(RTRIM(Port_Code)) = CAST(${port} AS varchar(50))` : sql``)
+// every spelling of the chosen name, compared as the column keeps it; CAST keeps the compare on varchar (see above)
+const nameFilter = (column, spellings) =>
+  spellings
+    ? sql`AND ${column} IN (${sql.join(
+        spellings.map((name) => sql`CAST(${name} AS varchar(500))`),
+        sql`, `,
+      )})`
+    : sql``;
+const portFilter = (port) => (port ? sql`AND LTRIM(RTRIM(Port_Code)) = CAST(${port} AS varchar(50))` : sql``);
 
 export const istToday = () => istNow().slice(0, 10);
 
@@ -250,11 +352,32 @@ export function defaultRange() {
 }
 
 export const getSummary = ({ from, to, client = '', party = '', port = '', force = false }) =>
-  cached(`summary|${from}|${to}|${client}|${party}|${port}`, () => readSummary(from, to, client, party, port), force);
+  cached(
+    `summary|${from}|${to}|${client}|${party}|${port}`,
+    () => readSummary(from, to, client, party, port, force),
+    force,
+  );
 
-// the old Yearly Volume page: SP YearlyVolumeReport (per year and month: count, packages, weight, values)
+// the old Yearly Volume page: SP YearlyVolumeReport (per year and month: count, packages, weight, values).
+// "Both" is read here: the SP leaves out jobs with no port yet, so its months did not add up to the per-day chart.
+// Oldest month first: the phone's "last 12 months" takes the end of the list (the SP gives the newest year first).
+const number = (column) => sql`SUM(ISNULL(TRY_CAST(${column} AS decimal(18, 2)), 0))`;
 async function readYearly(type, via) {
-  const rows = await execObjects(sql`EXEC YearlyVolumeReport @shipType = ${type}, @shipVia = ${via}`);
+  const rows =
+    via === 'Both'
+      ? await execObjects(sql`
+          SELECT YEAR(d) AS Year, MONTH(d) AS Month_Num, COUNT(*) AS Qty, ${number(sql`PKG`)} AS PKG,
+            ${number(sql`WT`)} AS WT, ${number(sql`tot_ass_val`)} AS Assess_Val,
+            ${number(sql`Total_Duty`)} AS Total_Duty, ${number(sql`FOB_Value`)} AS FOB_Val
+          FROM (
+            SELECT TRY_CONVERT(date, BE_Or_SE_Date, 105) AS d, PKG, WT, tot_ass_val, Total_Duty, FOB_Value
+            FROM Email_Configuration
+            WHERE Record_Type = CAST(${type} AS varchar(10))
+          ) jobs
+          WHERE d IS NOT NULL
+          GROUP BY YEAR(d), MONTH(d)`)
+      : await execObjects(sql`EXEC YearlyVolumeReport @shipType = ${type}, @shipVia = ${via}`);
+  rows.sort((a, b) => a.Year - b.Year || a.Month_Num - b.Month_Num);
   return {
     type,
     via,
