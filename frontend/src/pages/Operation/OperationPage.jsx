@@ -1054,7 +1054,7 @@ function OperationList({ type, view, hasJobs, focusJob }) {
         onParty={openParty}
       />
       <PartySummary name={party} onClose={() => setParty(null)} onOpenJob={openJob} />
-      <MailDocsDialog request={mailRequest} onClose={() => setMailRequest(null)} />
+      <MailDocsDialog request={mailRequest} recordType={recordType} onClose={() => setMailRequest(null)} />
       <RowDialogs
         action={action}
         recordType={recordType}

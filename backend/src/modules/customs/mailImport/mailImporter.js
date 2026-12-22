@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { env } from '../../../config/env.js';
+import { appSetting } from '../../appSettings/appSettings.service.js';
 import { inFolder, isGmailClient } from '../mailDocuments/mailbox.js';
 import { parseCopy } from './parseCopies.js';
 import { linesOfText, parseAcknowledgement, parseCustomCopy, parseGatepass, parseQuery } from './parseOthers.js';
@@ -71,7 +71,8 @@ function partsOf(node, found = []) {
 async function startOfSearch() {
   const { handled, imported } = await mailLog.newestMail();
   if (handled) return new Date(handled.getTime() - LOOK_BACK_MS);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(env.mailImport.from)) return new Date(`${env.mailImport.from}T00:00:00+05:30`);
+  const from = appSetting('mailImportFrom');
+  if (from) return new Date(`${from}T00:00:00+05:30`);
   return new Date((imported?.getTime() ?? Date.now()) - LOOK_BACK_MS);
 }
 

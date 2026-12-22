@@ -10,6 +10,7 @@
     "dev": "nodemon src/server.js",
     "db:check": "node scripts/checkDatabase.js",
     "db:setup": "node scripts/dbSetup.js",
+    "db:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db-install.ps1",
     "db:pull": "drizzle-kit pull",
     "format": "prettier --write \"src/**/*.js\" \"scripts/**/*.js\"",
     "mail:check": "node scripts/checkMailReading.js",
@@ -31,8 +32,12 @@
     "jsonwebtoken": "^9.0.3",
     "mssql": "^12.8.4",
     "multer": "^2.5.0",
+    "node-cron": "^4.6.0",
+    "nodemailer": "^7.0.13",
     "pdfjs-dist": "^6.5.438",
     "pdfkit": "^0.21.0",
+    "qrcode": "^1.5.4",
+    "whatsapp-web.js": "^1.34.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {

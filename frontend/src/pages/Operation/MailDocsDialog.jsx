@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Download, Eye, LoaderCircle, Search } from 'lucide-react'
+import { Download, Eye, LoaderCircle, Mail, MessageCircle, Search } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -23,7 +23,17 @@ import { notify } from '@/components/ui/notify'
 import { errorMessage } from '@/utils/axiosInstance'
 import { daysAgo, today } from '@/utils/dates'
 import { blobErrorMessage, openBlobInNewTab, saveBlob } from '@/utils/fileDownload'
-import { fetchMailDocument, fetchMailDocuments, mailDocsForNumber, mailDocsForWeek } from './operationApi'
+import {
+  fetchMailContacts,
+  fetchMailDocument,
+  fetchMailDocuments,
+  mailDocsForNumber,
+  mailDocsForWeek,
+  prefetchMailContacts,
+} from './operationApi'
+import MailShareDialog from './MailShare'
+
+const NO_CONTACTS = { agentName: '', email: '', mobile: '' }
 
 const KINDS = [
   { value: 'first-copy', label: 'First copy' },
@@ -49,8 +59,11 @@ const receivedText = (iso) =>
     : ''
 const sizeText = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`)
 
-function MailDocs({ beNo, onClose }) {
+function MailDocs({ beNo, recordType, onClose }) {
   const [filters, setFilters] = useState(() => ({ kind: '', from: daysAgo(6), to: today(), search: beNo || '' }))
+  const [number, setNumber] = useState(beNo || '') // the BE / SB no the table shows, for the agent's e-mail / mobile
+  const [share, setShare] = useState(null) // { mode, files, beNo, recordType, contacts } while sending on
+  const [opening, setOpening] = useState('') // 'mail' | 'whatsapp' while the agent is looked up
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(true)
   const [problem, setProblem] = useState('')
@@ -61,21 +74,26 @@ function MailDocs({ beNo, onClose }) {
   const set = (name) => (value) => setFilters((current) => ({ ...current, [name]: value }))
 
   // only the newest search fills the table
-  const load = useCallback(async (params) => {
-    const turn = ++running.current
-    setLoading(true)
-    setProblem('')
-    try {
-      const fresh = await fetchMailDocuments(params)
-      if (turn !== running.current) return
-      setResult(fresh)
-      setPage(1)
-    } catch (error) {
-      if (turn === running.current) setProblem(errorMessage(error))
-    } finally {
-      if (turn === running.current) setLoading(false)
-    }
-  }, [])
+  const load = useCallback(
+    async (params) => {
+      const turn = ++running.current
+      setLoading(true)
+      setProblem('')
+      try {
+        const fresh = await fetchMailDocuments(params)
+        if (turn !== running.current) return
+        setResult(fresh)
+        setPage(1)
+        setNumber(params.search || '')
+        if (params.search) prefetchMailContacts(params.search, recordType)
+      } catch (error) {
+        if (turn === running.current) setProblem(errorMessage(error))
+      } finally {
+        if (turn === running.current) setLoading(false)
+      }
+    },
+    [recordType],
+  )
 
   useEffect(() => {
     load(beNo ? mailDocsForNumber(beNo) : mailDocsForWeek())
@@ -104,12 +122,38 @@ function MailDocs({ beNo, onClose }) {
     }
   }
 
+  // One file at a time. Its BE / SB no is the one its mail subject names, else the searched one; that job's agent
+  // fills the CC / number. A no read from a subject may be the other record type, so it is looked up in both.
+  const shareNumberOf = (row) =>
+    row.beNo
+      ? { beNo: row.beNo, type: row.beNo === number ? recordType : undefined }
+      : { beNo: number, type: recordType }
+  // hover: the agent and the file itself start loading (the server keeps the file), so the click opens at once
+  const prefetchShare = (row) => {
+    const { beNo: shareNo, type } = shareNumberOf(row)
+    prefetchMailContacts(shareNo, type)
+    fetchMailDocument(row).catch(() => {})
+  }
+  const openShare = async (mode, row) => {
+    const { beNo: shareNo, type } = shareNumberOf(row)
+    setOpening(`${mode}-${row.id}`)
+    let contacts = NO_CONTACTS
+    try {
+      if (shareNo.length >= 3) contacts = await fetchMailContacts(shareNo, type)
+    } catch {
+      // no agent found: the fields stay empty to type in
+    }
+    setOpening('')
+    setShare({ mode, files: [row], beNo: shareNo, recordType, contacts })
+  }
+
   const rows = result?.rows || []
+  const pageRows = rows.slice((page - 1) * pageSize, page * pageSize)
   const columns = [
     { key: 'receivedAt', header: 'Received', cell: (row) => receivedText(row.receivedAt) },
     { key: 'kind', header: 'Document', cell: (row) => <Badge variant="info">{KIND_LABEL[row.kind]}</Badge> },
-    { key: 'name', header: 'File', cell: (row) => row.name },
-    { key: 'subject', header: 'Mail subject', maxWidth: 320, cell: (row) => row.subject },
+    { key: 'name', header: 'File', maxWidth: 210, cell: (row) => row.name },
+    { key: 'subject', header: 'Mail subject', maxWidth: 250, cell: (row) => row.subject },
     { key: 'size', header: 'Size', cell: (row) => sizeText(row.size) },
     {
       key: 'action',
@@ -131,6 +175,26 @@ function MailDocs({ beNo, onClose }) {
             label="Download"
             size="icon-sm"
             onClick={() => getFile('save', row)}
+          />
+          <IconButton
+            icon={opening === `mail-${row.id}` ? LoaderCircle : Mail}
+            iconClassName={opening === `mail-${row.id}` ? 'tw:animate-spin' : ''}
+            label="Send this file by e-mail"
+            size="icon-sm"
+            disabled={Boolean(opening)}
+            onMouseEnter={() => prefetchShare(row)}
+            onFocus={() => prefetchShare(row)}
+            onClick={() => openShare('mail', row)}
+          />
+          <IconButton
+            icon={opening === `whatsapp-${row.id}` ? LoaderCircle : MessageCircle}
+            iconClassName={opening === `whatsapp-${row.id}` ? 'tw:animate-spin' : 'tw:text-[#25D366]'}
+            label="Share this file on WhatsApp"
+            size="icon-sm"
+            disabled={Boolean(opening)}
+            onMouseEnter={() => prefetchShare(row)}
+            onFocus={() => prefetchShare(row)}
+            onClick={() => openShare('whatsapp', row)}
           />
         </div>
       ),
@@ -197,7 +261,7 @@ function MailDocs({ beNo, onClose }) {
             <div className={loading ? 'tw:opacity-50' : undefined}>
               <DataTable
                 columns={columns}
-                rows={rows.slice((page - 1) * pageSize, page * pageSize)}
+                rows={pageRows}
                 emptyText="No documents found. Try another number or dates."
               />
             </div>
@@ -222,16 +286,20 @@ function MailDocs({ beNo, onClose }) {
         )}
       </DialogBody>
       <DialogFooter>
+        <span className="tw:mr-auto tw:flex tw:items-center tw:gap-1 tw:text-[11px] tw:text-muted-foreground">
+          <Mail className="tw:size-3.5" /> / <MessageCircle className="tw:size-3.5" /> on a row sends that one file
+        </span>
         <Button variant="outline" onClick={onClose}>
           Close
         </Button>
       </DialogFooter>
+      <MailShareDialog request={share} kindLabel={KIND_LABEL} onClose={() => setShare(null)} />
     </>
   )
 }
 
-/** BOE / SB documents straight from the mailbox: view and download only. request: null | { beNo? }. */
-export default function MailDocsDialog({ request, onClose }) {
+/** BOE / SB documents straight from the mailbox: view, download, mail or WhatsApp them. request: null | { beNo? }. */
+export default function MailDocsDialog({ request, recordType, onClose }) {
   return (
     <Dialog open={Boolean(request)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="tw:sm:max-w-5xl">
@@ -239,7 +307,9 @@ export default function MailDocsDialog({ request, onClose }) {
           <DialogTitle>Mail documents</DialogTitle>
           <DialogDescription>First copy, final, gatepass and customs copy received by e-mail</DialogDescription>
         </DialogHeader>
-        {request && <MailDocs key={request.beNo || 'week'} beNo={request.beNo} onClose={onClose} />}
+        {request && (
+          <MailDocs key={request.beNo || 'week'} beNo={request.beNo} recordType={recordType} onClose={onClose} />
+        )}
       </DialogContent>
     </Dialog>
   )

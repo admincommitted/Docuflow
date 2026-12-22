@@ -35,6 +35,7 @@ import {
   saveStatus,
 } from './operationApi'
 import ConsoleForm from './ConsoleForm'
+import ConversationTimeline from './ConversationTimeline'
 import TrackingResult from './TrackingResult'
 import { trackingButtons } from './trackingButtons'
 
@@ -326,49 +327,41 @@ function StatusForm({ row, recordType, numberLabel, onClose, onSaved }) {
 
 // ---------- chat: the shipment's e-mail ----------
 function ConversationView({ row, recordType, onClose }) {
-  const [mail, setMail] = useState(null)
+  const [data, setData] = useState(null)
   useEffect(() => {
-    const load = async () => {
-      try {
-        setMail(await fetchConversation(recordType, row.id))
-      } catch (error) {
+    let live = true
+    fetchConversation(recordType, row.id)
+      .then((fresh) => live && setData(fresh))
+      .catch((error) => {
+        if (!live) return
         notify.info('No conversation', { description: errorMessage(error) })
         onClose()
-      }
+      })
+    return () => {
+      live = false
     }
-    load()
   }, [recordType, row.id, onClose])
-
-  const print = () => {
-    const win = window.open('', '_blank', 'width=800,height=700')
-    if (!win) return notify.warning('Popup blocked', { description: 'Allow popups for this site to print' })
-    win.document.title = mail.subject || 'E-mail'
-    const pre = win.document.createElement('pre')
-    pre.style.cssText = 'white-space:pre-wrap;font:13px system-ui'
-    pre.textContent = `${mail.subject || ''}\n\n${mail.body || ''}`
-    win.document.body.appendChild(pre)
-    win.print()
-  }
 
   return (
     <>
       <DialogBody>
-        {!mail ? (
-          <Skeleton className="tw:h-40" />
+        {!data ? (
+          <div className="tw:flex tw:flex-col tw:gap-2">
+            <p className="tw:m-0 tw:flex tw:items-center tw:gap-1.5 tw:text-[12px] tw:text-muted-foreground">
+              <LoaderCircle className="tw:size-4 tw:animate-spin" /> Loading the mails…
+            </p>
+            <Skeleton className="tw:h-20" />
+            <Skeleton className="tw:h-20" />
+          </div>
         ) : (
-          <>
-            <p className="tw:text-[13px] tw:font-semibold">{mail.subject}</p>
-            <div className="tw:max-h-[55vh] tw:overflow-y-auto tw:rounded-md tw:border tw:border-border tw:p-2 tw:text-[12px] tw:whitespace-pre-wrap">
-              {mail.body}
-            </div>
-          </>
+          <ConversationTimeline data={data} />
         )}
       </DialogBody>
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>
           Close
         </Button>
-        <Button variant="default" onClick={print} disabled={!mail}>
+        <Button variant="default" onClick={() => window.print()} disabled={!data} disabledHint="Loading the mails">
           <Printer /> Print
         </Button>
       </DialogFooter>
@@ -524,8 +517,8 @@ const DIALOGS = {
   },
   conversation: {
     title: 'E-mail conversation',
-    description: 'The last e-mail saved for this shipment',
-    size: 'tw:sm:max-w-2xl',
+    description: 'Mails with this BE / SB no between the company mailboxes and the agent',
+    size: 'tw:sm:max-w-3xl',
     body: ConversationView,
   },
   barcode: {

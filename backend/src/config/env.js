@@ -47,12 +47,16 @@ export const env = Object.freeze({
     user: process.env.CHA_EMAIL,
     password: process.env.CHA_EMAIL_PASSWORD,
   }),
-  // the customs mails -> jobs (modules/customs/mailImport). Off unless MAIL_IMPORT=1; FROM (yyyy-mm-dd) is only for the
-  // very first run, empty = since the old app's last saved mail
-  mailImport: Object.freeze({
-    isOn: process.env.MAIL_IMPORT === '1',
-    from: process.env.MAIL_IMPORT_FROM || '',
+  // the no-reply mailbox the documents are sent from (the old app's defaultEmail); replies go to the user who sent
+  outgoingMail: Object.freeze({
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port: Number(process.env.SMTP_PORT) || 587,
+    user: process.env.DEFAULT_EMAIL,
+    password: process.env.DEFAULT_EMAIL_PASSWORD,
+    fromName: process.env.MAIL_FROM_NAME || 'Committed Cargo',
   }),
+  // WhatsApp Web (QR login) to send documents to agents. One server only (the office one): WHATSAPP_WEB=1 there
+  // on / off switches (WhatsApp, mailbox reading, mail import) are in df_app_settings: modules/appSettings
   // ULIP (government tracking): LDB, ACMES and ICEGATE lookups of one shipment
   ulip: Object.freeze({
     baseUrl: process.env.ULIP_BASE_URL || 'https://www.ulip.dpiit.gov.in/ulip/v1.0.0/',

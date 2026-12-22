@@ -1,4 +1,5 @@
 import { env } from '../../../config/env.js';
+import { appSetting } from '../../appSettings/appSettings.service.js';
 import { createMailClient, documentFolders, inFolder, isMailConfigured } from '../mailDocuments/mailbox.js';
 import { importNewMails } from './mailImporter.js';
 import { mailLog } from './saveMail.js';
@@ -85,7 +86,7 @@ async function run() {
 
 /** Starts the import when MAIL_IMPORT=1. Never throws and never holds up the API. */
 export function startMailImport() {
-  if (!env.mailImport.isOn || running) return;
+  if (!appSetting('mailImport') || running) return;
   if (!isMailConfigured()) {
     console.error('[Mail import] Not started: CHA_EMAIL and CHA_EMAIL_PASSWORD are not set in backend/.env.');
     return;

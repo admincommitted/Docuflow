@@ -29,6 +29,37 @@ export async function fetchMailDocument({ folderNo, uid, part }) {
   return data
 }
 
+/** The agent of the job with this BE / SB no: { agentName, email, mobile, jobId } (blanks when unknown). */
+export const mailContactsParams = (beNo, recordType) => ({ beNo, recordType })
+export const prefetchMailContacts = (beNo, recordType) =>
+  beNo?.length >= 3 && prefetchApi('/mail-documents/contacts', mailContactsParams(beNo, recordType))
+
+export async function fetchMailContacts(beNo, recordType) {
+  const { data } = await axiosInstance.get('/mail-documents/contacts', {
+    params: mailContactsParams(beNo, recordType),
+  })
+  return data.data
+}
+
+/** Mails mailbox documents from the no-reply address. body: { files: [{ folderNo, uid, part }], to, cc, bcc, subject, message } */
+export async function sendMailDocuments(body) {
+  const { data } = await axiosInstance.post('/mail-documents/send', body)
+  return data.data
+}
+
+// ---- WhatsApp: one file straight to the agent's WhatsApp (company number linked by QR on the server) ----
+/** { enabled, status, number, canConnect }: is the company number linked (it is linked in Profile & Settings) */
+export async function fetchWhatsappState() {
+  const { data } = await axiosInstance.get('/mail-documents/whatsapp', { cache: false })
+  return data.data
+}
+
+/** body: { file: { folderNo, uid, part }, to, caption } */
+export async function sendWhatsappDocument(body) {
+  const { data } = await axiosInstance.post('/mail-documents/whatsapp/send', body)
+  return data.data
+}
+
 export async function fetchSupportingZip(recordType, id) {
   const response = await axiosInstance.get(`/operations/${recordType}/${id}/supporting-docs`, { responseType: 'blob' })
   const disposition = response.headers['content-disposition'] || ''
@@ -38,6 +69,9 @@ export async function fetchSupportingZip(recordType, id) {
 
 // ---- row actions ----
 const rowUrl = (recordType, id) => `/operations/${recordType}/${id}`
+
+/** Starts the mailbox search on hover, so the timeline is ready (or nearly) when the icon is clicked. */
+export const prefetchConversation = (recordType, id) => prefetchApi(`${rowUrl(recordType, id)}/conversation`)
 
 export async function fetchConversation(recordType, id) {
   const { data } = await axiosInstance.get(`${rowUrl(recordType, id)}/conversation`)

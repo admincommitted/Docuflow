@@ -21,3 +21,7 @@ drizzle/
 
 # uploaded files on a dev machine (DOCS_ROOT)
 storage/
+
+# WhatsApp Web login (company number, QR scan): never commit
+.whatsapp-session/
+.wwebjs_cache/

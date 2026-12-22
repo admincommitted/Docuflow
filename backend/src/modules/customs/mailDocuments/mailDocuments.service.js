@@ -38,6 +38,9 @@ function filesOf(node, found = []) {
   return found;
 }
 
+// "... for Bill of Entry No5773331Dt17122026" -> 5773331: the BE / SB no the mail is about
+const numberOf = (subject) => /\bNo\.?\s*(\d{5,})/i.exec(subject || '')?.[1] || null;
+
 const quoted = (text) => `"${text.replace(/["\\]/g, ' ').trim()}"`;
 
 /** Gmail's own search also reads inside the PDFs; any other mail server gets a plain subject + text search. */
@@ -88,6 +91,7 @@ async function readList(query) {
               ...file,
               kind,
               subject: mail.envelope.subject,
+              beNo: numberOf(mail.envelope.subject),
               receivedAt: sentAt ? new Date(sentAt).toISOString() : null,
             });
         }
@@ -111,8 +115,41 @@ export async function listMailDocuments(query) {
   return cache.get(key).answer;
 }
 
+// A file read from the mailbox (about 10 s each) is kept a while: view, WhatsApp and send of the same file then come
+// from memory, and two asks for one file at once share one download. Mail files never change, so this stays right.
+const FILE_CACHE_MS = 10 * 60 * 1000;
+const FILE_CACHE_BYTES = 80 * 1024 * 1024;
+const fileCache = new Map(); // key -> { until, answer, bytes }
+
+function cachedFile(key, read) {
+  const now = Date.now();
+  for (const [oldKey, entry] of fileCache) if (entry.until < now) fileCache.delete(oldKey);
+  const hit = fileCache.get(key);
+  if (hit) return hit.answer;
+  const entry = { until: now + FILE_CACHE_MS, bytes: 0, answer: read() };
+  fileCache.set(key, entry);
+  entry.answer.then(
+    (file) => {
+      entry.bytes = file.content.length;
+      // over the cap: the oldest files go first (a Map keeps the order they came in)
+      let total = [...fileCache.values()].reduce((sum, one) => sum + one.bytes, 0);
+      for (const [oldKey, one] of fileCache) {
+        if (total <= FILE_CACHE_BYTES || oldKey === key) break;
+        total -= one.bytes;
+        fileCache.delete(oldKey);
+      }
+    },
+    () => fileCache.delete(key),
+  );
+  return entry.answer;
+}
+
 /** One file of one mail: { name, type, content }. The mail is checked again, so only the document mails open. */
-export async function mailDocumentOf({ folderNo, uid, part }) {
+export function mailDocumentOf({ folderNo, uid, part }) {
+  return cachedFile(`${folderNo}-${uid}-${part}`, () => readMailDocument({ folderNo, uid, part }));
+}
+
+async function readMailDocument({ folderNo, uid, part }) {
   return withMailbox(async ({ client, folders }) => {
     const missing = () => new NotFoundError('File not found. Search again and retry.');
     if (!folders[folderNo]) throw missing();

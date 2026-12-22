@@ -3,6 +3,8 @@ import { and, asc, eq, gte, sql } from 'drizzle-orm';
 import { db } from '../../../config/database.js';
 import { emailConfiguration, statusSegment } from '../../../db/schema/index.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../../core/http/index.js';
+import { conversationFromCopy } from '../../conversation/conversation.service.js';
+import { contactsForNumber } from '../mailDocuments/mailDocuments.share.js';
 import { RECORD_TYPES } from './operation.constants.js';
 import { fileStamp, removeStoredFiles, safeName, saveUpload } from './operation.files.js';
 
@@ -32,15 +34,22 @@ export async function shipmentKeys(recordTypeKey, id) {
   return row;
 }
 
+/**
+ * The shipment's e-mail conversation: mails with its BE / SB no to / from its agent, copied from the company mailboxes
+ * (CHA + Settings > E-mail) by the background sync; plus the last mail the old app saved for it (shippmentConversation), when there is one.
+ */
 export async function conversationOf(recordTypeKey, id) {
   const { beNo, beDate } = await shipmentKeys(recordTypeKey, id);
-  const [mail] = await execObjects(sql`
-    SELECT TOP 1 mailSubject AS subject, mailBody AS body, mailFrom AS [from], created
-    FROM shippmentConversation
-    WHERE BE_Or_SE_No = CAST(${beNo} AS varchar(100)) AND BE_Or_SE_Date = CAST(${beDate} AS varchar(100))
-    ORDER BY id DESC`);
-  if (!mail) throw new NotFoundError('No e-mail saved for this shipment');
-  return mail;
+  const [agent, [saved]] = await Promise.all([
+    contactsForNumber(beNo, RECORD_TYPES[recordTypeKey].recordType),
+    execObjects(sql`
+      SELECT TOP 1 mailSubject AS subject, mailBody AS body, mailFrom AS [from], created
+      FROM shippmentConversation
+      WHERE BE_Or_SE_No = CAST(${beNo} AS varchar(100)) AND BE_Or_SE_Date = CAST(${beDate} AS varchar(100))
+      ORDER BY id DESC`),
+  ]);
+  const conversation = await conversationFromCopy({ beNo: String(beNo), agentEmail: agent.email || null });
+  return { beNo, agent: { name: agent.agentName, email: agent.email }, ...conversation, saved: saved || null };
 }
 
 const igmDateText = (iso) => (iso ? iso.split('-').reverse().join('/') : null);

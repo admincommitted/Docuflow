@@ -28,9 +28,11 @@ import {
   fetchDocument,
   fetchSupportingZip,
   mailDocsForNumber,
+  prefetchMailContacts,
   prefetchMailDocuments,
   uploadDocket,
   uploadSupportingDocs,
+  prefetchConversation,
 } from './operationApi'
 
 // The action columns of the old BOE / SB master grid: Info icons, Docs, Upload, Docket, BOE links, Expense.
@@ -61,6 +63,8 @@ export function InfoCell({ row, recordType, canDelete, canMakeConsole, onAction 
         label="E-mail conversation"
         size="icon-sm"
         className={cn(ICON, 'tw:text-emerald-600 tw:hover:bg-emerald-500/10')}
+        onMouseEnter={() => prefetchConversation(recordType, row.id)}
+        onFocus={() => prefetchConversation(recordType, row.id)}
         onClick={() => onAction('conversation', row)}
       />
       <IconButton
@@ -237,7 +241,10 @@ const TYPE_LABEL = Object.fromEntries(BOE_TYPE_OPTIONS.map((option) => [option.v
 
 /** onMail(row) opens the mailbox window on this BE / SB no. */
 export function BoeLinksCell({ row, recordType, onMail }) {
-  const prefetchMail = () => prefetchMailDocuments(mailDocsForNumber(row.beNo))
+  const prefetchMail = () => {
+    prefetchMailDocuments(mailDocsForNumber(row.beNo))
+    prefetchMailContacts(row.beNo, recordType)
+  }
   const open = async (kind) => {
     try {
       await openBlobInNewTab(() => fetchDocument(recordType, row.id, kind))
