@@ -11,13 +11,46 @@ const FRESH_MS = 3 * 60 * 1000;
 // The other keys stay the same so every card keeps its key.
 // The SP converted every row's text date (CONVERT(DATE, col, 105) = @Today); every stored BE / SB / gatepass date is
 // 'dd-mm-yyyy', so comparing the text to today's text gives the same rows without a convert per row (CPU 4 s -> ~0.5 s).
-const COUNTS_SQL = sql`
-  DECLARE @SixMonthsAgo DATETIME = DATEADD(MONTH, -6, CAST(GETDATE() AS DATETIME));
-  DECLARE @Today DATE = CAST(GETDATE() AS DATE);
+// Changed from the SP, whose numbers were wrong:
+// - Total DSR Open counted every row nobody had closed (1.28 lakh: jobs already out, exports with LEO, years-old rows).
+//   Open now = made in the last 6 months, not "Out", an export without LEO and gatepass; each job once. A checklist
+//   made before the BE keeps its own row, so it counts only while its job is not filed.
+// - Today's Gatepass is an import card but counted export gatepasses too.
+// - Console TP is import work only.
+export const countsSql = (now = sql`GETDATE()`) => sql`
+  DECLARE @SixMonthsAgo DATETIME = DATEADD(MONTH, -6, CAST(${now} AS DATETIME));
+  DECLARE @Today DATE = CAST(${now} AS DATE);
   DECLARE @Yesterday DATE = DATEADD(DAY, -1, @Today);
   DECLARE @Tomorrow DATE = DATEADD(DAY, 1, @Today);
   DECLARE @TodayText varchar(10) = CONVERT(varchar(10), @Today, 105);
   DECLARE @YesterdayText varchar(10) = CONVERT(varchar(10), @Yesterday, 105);
+
+  -- the DSR count, in small steps: as one statement SQL Server picked a plan of 14 s and more
+  DECLARE @DsrOpen INT;
+  SELECT id, Job_Id, NULLIF(LTRIM(RTRIM(boeNo)), '') AS boeNo, created,
+      CONVERT(varchar(10), TRY_CAST(boeFilled AS date), 105) AS beDate
+    INTO #openDsr FROM dsrForm WITH (NOLOCK)
+    WHERE status = 1 AND created >= @SixMonthsAgo AND ISNULL(LTRIM(RTRIM(planingStatus)), '') <> 'Out';
+  -- job numbers start again each year, so only a filing near the checklist's day is the same job
+  SELECT Job_Id, TRY_CONVERT(date, BE_Or_SE_Date, 105) AS day
+    INTO #filedJobs FROM Email_Configuration WITH (NOLOCK)
+    WHERE Record_Type = 'Import' AND Job_Id IN (SELECT Job_Id FROM #openDsr WHERE boeNo IS NULL);
+  INSERT INTO #filedJobs
+    SELECT Job_Id, CAST(created AS date) FROM dsrForm WITH (NOLOCK)
+    WHERE LTRIM(RTRIM(boeNo)) <> '' AND Job_Id IN (SELECT Job_Id FROM #openDsr WHERE boeNo IS NULL);
+  SELECT @DsrOpen = COUNT(DISTINCT e.Email_Configuration_Id)
+    FROM #openDsr d
+    JOIN Email_Configuration e WITH (NOLOCK) ON e.BE_Or_SE_No = d.boeNo AND e.BE_Or_SE_Date = d.beDate
+    WHERE e.Record_Type = 'Import'
+      OR (e.Record_Type = 'Export' AND ISNULL(LTRIM(RTRIM(e.Leo_date)), '') = ''
+        AND ISNULL(LTRIM(RTRIM(e.eGatepass_Date)), '') = '');
+  SELECT @DsrOpen += COUNT(DISTINCT d.Job_Id)
+    FROM #openDsr d
+    WHERE d.boeNo IS NULL AND NOT EXISTS (
+      SELECT 1 FROM #filedJobs f
+      WHERE f.Job_Id = d.Job_Id AND f.day BETWEEN DATEADD(DAY, -60, d.created) AND DATEADD(DAY, 90, d.created));
+  DROP TABLE #openDsr, #filedJobs;
+
   WITH EmailConfigToday AS (
     SELECT * FROM Email_Configuration WITH (NOLOCK) WHERE BE_Or_SE_Date = @TodayText
   ),
@@ -52,7 +85,7 @@ const COUNTS_SQL = sql`
     UNION ALL SELECT COUNT(Leo_Date), 'Today Leo', 'count5lbl', 5
       FROM EmailConfigToday WHERE Leo_date IS NOT NULL AND LTRIM(RTRIM(Leo_date)) <> ''
     UNION ALL SELECT COUNT(*), 'Today''s Gatepass', 'count6lbl', 6
-      FROM Email_Configuration WITH (NOLOCK) WHERE eGatepass_Date = @TodayText
+      FROM Email_Configuration WITH (NOLOCK) WHERE eGatepass_Date = @TodayText AND Record_Type = 'Import'
     UNION ALL SELECT COUNT(*), 'Today Exp. Booked', 'count8lbl', 8
       FROM ExpenseDetails WITH (NOLOCK) WHERE Created = @Today AND ISNULL(status, '') <> '3'
     UNION ALL SELECT COUNT(DISTINCT BE_Or_SE_No), 'Today''s Bill Pending', 'count9lbl', 9
@@ -68,12 +101,15 @@ const COUNTS_SQL = sql`
       FROM TodayExpenses
       WHERE (isExpenseVerify IS NULL OR isExpenseVerify = 1) AND status = 0 AND isValid = 0 AND isBilled = 0
         AND isPayed = 0
-    UNION ALL SELECT COUNT(*), 'Total DSR Open', 'count13lbl', 13 FROM dsrForm WITH (NOLOCK) WHERE status = 1
+    UNION ALL SELECT @DsrOpen, 'Total DSR Open', 'count13lbl', 13
     UNION ALL SELECT COUNT(DISTINCT BE_Or_SE_No), 'Today''s Account Pend.', 'count14lbl', 14
       FROM TodayExpenses
       WHERE (isExpenseVerify IS NULL OR isExpenseVerify = 1) AND status = 0 AND isBilled = 0 AND isPayed = 0
-    UNION ALL SELECT COUNT(*), 'Today''s Exp. Console TP', 'count15lbl', 15
-      FROM consoleExpenseDetail WITH (NOLOCK) WHERE CONVERT(DATE, created, 105) = @Today
+    UNION ALL SELECT COUNT(*), 'Today''s Console TP', 'count15lbl', 15
+      FROM consoleExpenseDetail ce WITH (NOLOCK)
+      WHERE CONVERT(DATE, ce.created, 105) = @Today
+        AND NOT EXISTS (SELECT 1 FROM consoleShipment cs WITH (NOLOCK)
+          WHERE cs.shipmentNo = ce.shipmentNo AND cs.shipmentDate = ce.shipmentDate AND cs.record_type = 'Export')
     UNION ALL SELECT COUNT(*), 'Today''s Warehouse In', 'count16lbl', 16
       FROM Warehouse WITH (NOLOCK) WHERE shiptype = 'IN' AND created >= @Today AND created < @Tomorrow
     UNION ALL SELECT COUNT(*), 'Today''s Warehouse Out', 'count17lbl', 17
@@ -90,7 +126,7 @@ let cached = null; // { counts, loadedAt }
 let loading = null; // the running refresh, shared by all requests that wait for it
 
 async function loadCounts() {
-  const rows = await db.execute(COUNTS_SQL, 'objects');
+  const rows = await db.execute(countsSql(), 'objects');
   const counts = rows.map((row) => ({ key: row.reference, label: row.label, value: Number(row.value) || 0 }));
   cached = { counts, loadedAt: new Date() };
   return cached;

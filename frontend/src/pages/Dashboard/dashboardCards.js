@@ -37,6 +37,7 @@ export const CARD_GROUPS = [
       },
       { key: 'count6lbl', icon: Ticket, hint: 'Import gatepasses issued today', links: [importLink('gatepass')] },
       { key: 'count18lbl', icon: PackageOpen, hint: 'Import shipments waiting to be released' },
+      { key: 'count15lbl', icon: ClipboardList, hint: 'Import console (TP) expenses booked today' },
     ],
   },
   {
@@ -51,7 +52,6 @@ export const CARD_GROUPS = [
       },
       { key: 'count5lbl', icon: BadgeCheck, hint: 'Let export orders given today', links: [exportLink('today')] },
       { key: 'count19lbl', icon: PackageCheck, hint: 'Export shipments waiting to be handed over' },
-      { key: 'count15lbl', icon: ClipboardList, hint: 'Export console transport entries pending today' },
     ],
   },
   {
@@ -75,7 +75,7 @@ export const CARD_GROUPS = [
           { ...exportLink('today'), label: 'Export' },
         ],
       },
-      { key: 'count13lbl', icon: FolderOpen, hint: 'DSR forms still open (all dates)' },
+      { key: 'count13lbl', icon: FolderOpen, hint: 'Work still open, last 6 months (not out, no LEO)' },
       { key: 'count16lbl', icon: Warehouse, hint: 'Warehouse inward entries today' },
       { key: 'count17lbl', icon: Warehouse, hint: 'Warehouse outward entries today' },
     ],
