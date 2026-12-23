@@ -10,6 +10,7 @@ import { warmDocsIndex } from './modules/customs/operation/operation.docsIndex.j
 import { warmJobIndex } from './modules/customs/operation/operation.jobIndex.js';
 import { warmQuotationPorts } from './modules/masters/quotation.service.js';
 import { startWhatsappIfSaved, stopWhatsapp } from './modules/whatsapp/whatsapp.service.js';
+import { startDbSync, stopDbSync } from './modules/dbSync/dbSync.service.js';
 import { appSetting, loadAppSettings, onAppSettingsChange } from './modules/appSettings/appSettings.service.js';
 
 const WARM_DELAY_MS = 3000;
@@ -26,6 +27,7 @@ function startJobs() {
   startMailImport();
   startConversationSync();
   startWhatsappIfSaved();
+  startDbSync();
 }
 
 // an admin switched something in Settings: start / stop it now, no restart needed
@@ -43,6 +45,8 @@ onAppSettingsChange(async (changed) => {
     if (appSetting('whatsappWeb')) startWhatsappIfSaved();
     else await stopWhatsapp();
   }
+  // not awaited: a copy in progress may take a while to stop, and Settings should answer at once
+  if (changed.some((name) => name.startsWith('dbSync'))) stopDbSync().then(startDbSync);
 });
 
 async function connectDatabase() {
@@ -88,6 +92,7 @@ async function startServer() {
     await stopWhatsapp();
     await stopMailImport();
     stopConversationSync();
+    await stopDbSync();
     await closeDatabase();
     process.exit(0);
   };

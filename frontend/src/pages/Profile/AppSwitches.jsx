@@ -25,6 +25,7 @@ function SettingLine({ setting, busy, locked, onSave }) {
           )}
         </span>
         <span className="tw:text-[11px] tw:text-muted-foreground">{setting.hint}</span>
+        {setting.status && <span className="tw:text-[11px] tw:font-medium">{setting.status}</span>}
       </div>
       <div className="tw:flex tw:w-44 tw:shrink-0 tw:items-center tw:gap-2">
         {setting.type === 'switch' ? (

@@ -64,6 +64,25 @@ export const SETTINGS = Object.freeze({
     label: 'First run starts from',
     hint: 'Only for the very first run; empty = since the old app saved its last mail.',
   },
+  dbSync: {
+    key: 'db_sync',
+    envName: 'DB_SYNC',
+    type: 'switch',
+    group: 'Old software data',
+    label: 'Copy data from the old software',
+    hint: 'One way, old to new. Entries made only here are replaced by the old data on the next copy.',
+  },
+  dbSyncMinutes: {
+    key: 'db_sync_minutes',
+    envName: 'DB_SYNC_MINUTES',
+    type: 'number',
+    min: 15,
+    max: 1440,
+    fallback: 60,
+    group: 'Old software data',
+    label: 'Copy every (minutes)',
+    hint: 'The first copy starts one minute after the server.',
+  },
 });
 
 const valueOf = (def, text) => {
@@ -79,6 +98,9 @@ const valueOf = (def, text) => {
 
 let saved = new Map(); // setting_key -> { value, updatedAt, updatedBy }
 const listeners = new Set();
+const statuses = new Map(); // setting name -> how its last run went, shown under the setting
+
+export const setSettingStatus = (name, text) => statuses.set(name, text);
 
 /** The value now: the saved one, else the .env one, else the default. */
 export function appSetting(name) {
@@ -115,6 +137,7 @@ export async function listAppSettings() {
       group: def.group,
       label: def.label,
       hint: def.hint,
+      status: statuses.get(name) || null,
       min: def.min,
       max: def.max,
       value: appSetting(name),
