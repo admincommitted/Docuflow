@@ -15,7 +15,7 @@ export const VIEWS = {
     { key: 'today', label: 'Today' },
     { key: 'yesterday', label: 'Yesterday' },
     { key: 'week', label: 'Last 7 days' },
-    { key: 'pending', label: 'Handover pending' },
+    { key: 'pending', label: 'Release pending' },
     { key: 'gatepass', label: "Today's gatepass" },
     { key: 'released', label: 'Released today' },
   ],

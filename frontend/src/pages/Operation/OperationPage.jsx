@@ -59,12 +59,13 @@ import {
   prefetchExpenseClosePreview,
   prefetchJobSummary,
   prefetchMailDocuments,
+  prefetchShipments,
 } from './operationApi'
 import JobDrawer from './JobDrawer'
 import PartySummary from './PartySummary'
 import { ColumnChooser, SavedViews } from './ListTools'
 import { useColumnPrefs, useSavedViews } from './listPrefs'
-import { DelayBadge, DocsCheckCell, MoneyCell, PartyCell } from './insightCells'
+import { DelayBadge, DocsCheckCell, MoneyCell, PartyCell, StageBadge } from './insightCells'
 import ConsoleList from './ConsoleList'
 import ExpenseCloseDialog from './ExpenseCloseDialog'
 import MailDocsDialog from './MailDocsDialog'
@@ -76,6 +77,7 @@ import {
   PARAM_FIELD_OPTIONS,
   QUICK_FILTER_FIELDS,
   SHIPMENT_TYPE_OPTIONS,
+  stageOf,
 } from './operationConfig'
 
 // a shipment on a phone; every other column waits behind "More"
@@ -85,9 +87,11 @@ const PHONE_CARD = {
   main: ['beNo', 'beDate', 'jobId', 'packages', 'boe', 'expense', 'currentLocation'],
 }
 const DEFAULT_PAGE_SIZE = 50
+const EMPTY_RESULT = { shipments: [], total: 0, truncated: false }
 const MIN_SEARCH_LENGTH = 3
+const DATE_MODES = ['date', 'gatepass', 'released']
 
-/** The filters a link (?view=today | yesterday | gatepass | console) opens with. */
+/** The filters a link (?view=today | yesterday | gatepass | pending | console) opens with. */
 function filtersFromView(view) {
   const base = {
     mode: 'today',
@@ -100,9 +104,12 @@ function filtersFromView(view) {
   }
   if (view === 'yesterday') return { ...base, mode: 'date', from: daysAgo(1), to: daysAgo(1) }
   if (view === 'gatepass') return { ...base, mode: 'gatepass', from: today(), to: today() }
-  if (view === 'console') return { ...base, mode: 'console' }
+  if (view === 'console' || view === 'pending') return { ...base, mode: view }
   return base
 }
+
+/** A tab always opens with its own default dates and no other filter. */
+const filtersOfTab = (mode) => ({ ...filtersFromView(mode === 'gatepass' ? 'gatepass' : null), mode })
 
 /** A job opened from the global search / party summary (?job=<id>&q=<BE / SB no>): that number searched. */
 const filtersForJob = (beNo) => ({ ...filtersFromView(null), mode: 'param', paramField: 'besb', search: beNo })
@@ -133,7 +140,6 @@ const OWN_CLICK = 'button, a, input, label, [role="checkbox"], [role="menuitem"]
 
 /** Only what the chosen mode uses goes to the server. */
 function requestParams(filters, hasBoeType) {
-  if (filters.mode === 'today' || filters.mode === 'pending') return { mode: filters.mode }
   if (filters.mode === 'param')
     return {
       mode: 'param',
@@ -142,8 +148,7 @@ function requestParams(filters, hasBoeType) {
     }
   return {
     mode: filters.mode,
-    from: filters.from,
-    to: filters.to,
+    ...(DATE_MODES.includes(filters.mode) && { from: filters.from, to: filters.to }),
     shipmentType: filters.shipmentType,
     ...(hasBoeType && filters.boeType && { boeType: filters.boeType }),
     ...(filters.search.trim() && { search: filters.search.trim() }),
@@ -267,11 +272,7 @@ function OperationList({ type, view, hasJobs, focusJob }) {
   })
   const [filters, setFilters] = useState(() => saved?.filters || filtersFromView(view))
   const [loadedFilters, setLoadedFilters] = useState(null)
-  const [result, setResult] = useState({
-    shipments: [],
-    total: 0,
-    truncated: false,
-  })
+  const [result, setResult] = useState(EMPTY_RESULT)
   const [loading, setLoading] = useState(false)
   const [quickFilter, setQuickFilter] = useState(saved?.quickFilter || '')
   const [page, setPage] = useState(1)
@@ -299,8 +300,20 @@ function OperationList({ type, view, hasJobs, focusJob }) {
   // only the newest search counts: a slow earlier one (today) is cancelled and can no longer end the loading
   const running = useRef(null)
 
+  // the rows of another tab / search never stay on screen: the skeleton shows until the new ones are here
+  const clearList = useCallback(() => {
+    running.current?.abort()
+    running.current = null
+    setLoading(false)
+    setResult(EMPTY_RESULT)
+    setLoadedFilters(null)
+    setTicked([])
+    setMoney({})
+    setPage(1)
+  }, [])
+
   const load = useCallback(
-    async (activeFilters, startPage = 1) => {
+    async (activeFilters, startPage = 1, { keepRows = false } = {}) => {
       // the Console tab loads its own list
       if (activeFilters.mode === 'console') return
       if (activeFilters.mode === 'param' && activeFilters.search.trim().length < MIN_SEARCH_LENGTH) {
@@ -309,7 +322,8 @@ function OperationList({ type, view, hasJobs, focusJob }) {
         })
         return
       }
-      running.current?.abort()
+      if (keepRows) running.current?.abort()
+      else clearList()
       const request = new AbortController()
       running.current = request
       setLoading(true)
@@ -343,7 +357,7 @@ function OperationList({ type, view, hasJobs, focusJob }) {
         }
       }
     },
-    [config],
+    [config, clearList],
   )
 
   // loads once when the page opens (with the saved search, if any); a new ?view= remounts the page
@@ -359,12 +373,18 @@ function OperationList({ type, view, hasJobs, focusJob }) {
     )
   }, [type, view, loadedFilters, quickFilter, chip, page, pageSize])
 
-  // a new tab starts from its own default filters (dates, type, search); the list on screen stays until it loads
+  // a new tab starts clean (dates, type, search, row filter, chip) and loads at once; Search waits for its text
   const changeMode = (mode) => {
-    const base = filtersFromView(null)
-    const next = mode === 'gatepass' ? { ...base, mode, from: today(), to: today() } : { ...base, mode }
+    const next = filtersOfTab(mode)
     setFilters(next)
-    if (mode === 'today' || mode === 'pending') load(next)
+    setQuickFilter('')
+    setChip('')
+    if (mode === 'param' || mode === 'console') clearList()
+    else load(next)
+  }
+  const prefetchMode = (mode) => {
+    if (mode === filters.mode || mode === 'param' || mode === 'console') return
+    prefetchShipments(config.recordType, requestParams(filtersOfTab(mode), config.hasBoeType))
   }
 
   const submit = (event) => {
@@ -393,7 +413,11 @@ function OperationList({ type, view, hasJobs, focusJob }) {
 
   const pageRows = useMemo(() => shownRows.slice((page - 1) * pageSize, page * pageSize), [shownRows, page, pageSize])
 
-  const reload = useCallback(() => load(filters), [load, filters])
+  // after an upload / edit: the same list again, its rows stay on screen meanwhile
+  const reload = useCallback(
+    () => load(loadedFilters || filters, 1, { keepRows: true }),
+    [load, loadedFilters, filters],
+  )
   const recordType = config.recordType
 
   // Expense Filling ("Filling" link) steps through the jobs of this page (previous / next)
@@ -406,10 +430,16 @@ function OperationList({ type, view, hasJobs, focusJob }) {
   }, [recordType, pageRows, loadedFilters])
 
   // kept rows were fetched again in the background and changed: swap them in without a spinner
+  const shownFilters = useRef(null)
+  useEffect(() => {
+    shownFilters.current = loadedFilters
+  }, [loadedFilters])
   const refreshQuietly = useCallback(async () => {
     if (!loadedFilters) return
     try {
-      setResult(await fetchShipments(recordType, requestParams(loadedFilters, config.hasBoeType)))
+      const fresh = await fetchShipments(recordType, requestParams(loadedFilters, config.hasBoeType))
+      // the user may have changed the tab meanwhile
+      if (shownFilters.current === loadedFilters) setResult(fresh)
     } catch {
       // the next search shows the error
     }
@@ -465,6 +495,20 @@ function OperationList({ type, view, hasJobs, focusJob }) {
           <BoeLinksCell row={row} recordType={recordType} onMail={({ beNo }) => setMailRequest({ beNo })} />
         ),
       },
+      {
+        key: 'stage',
+        header: 'Status',
+        excel: (row) =>
+          [...new Set([stageOf(row).label, row.status, row.isClosed && 'Expense closed', row.delay?.text])]
+            .filter(Boolean)
+            .join(' · '),
+        cell: (row) => (
+          <span className="tw:inline-flex tw:items-center tw:gap-1">
+            <StageBadge row={row} />
+            <DelayBadge delay={row.delay} />
+          </span>
+        ),
+      },
       { key: 'expense', header: 'Expense', cell: (row) => <ExpenseCell row={row} recordType={recordType} /> },
       {
         key: 'checks',
@@ -489,17 +533,6 @@ function OperationList({ type, view, hasJobs, focusJob }) {
       ...config.columns.map((column) => {
         if (column.key === 'partyName')
           return { ...column, cell: (row) => <PartyCell name={row.partyName} onOpen={openParty} /> }
-        if (column.key === 'status')
-          return {
-            ...column,
-            excel: (row) => [row.isClosed ? 'Closed' : row.status, row.delay?.text].filter(Boolean).join(' · '),
-            cell: (row) => (
-              <span className="tw:inline-flex tw:items-center tw:gap-1">
-                <DelayBadge delay={row.delay} />
-                {column.cell(row)}
-              </span>
-            ),
-          }
         return column
       }),
     ],
@@ -722,7 +755,7 @@ function OperationList({ type, view, hasJobs, focusJob }) {
   }
   const saveView = (name) => savedViews.save({ name, filters, quickFilter, chip, columns: columnPrefs.prefs })
 
-  const usesDates = ['date', 'gatepass', 'released'].includes(filters.mode)
+  const usesDates = DATE_MODES.includes(filters.mode)
   const modeLabel = config.modes.find((mode) => mode.value === filters.mode)?.listTitle
 
   const modeTabs = (
@@ -730,7 +763,13 @@ function OperationList({ type, view, hasJobs, focusJob }) {
       <TabsList className="phone-modes">
         {config.modes.map(({ value, label, icon: Icon, hint }) => (
           // the tooltip sits inside the trigger: on the trigger itself its data-state would hide the active tab
-          <TabsTrigger key={value} value={value} aria-label={label}>
+          <TabsTrigger
+            key={value}
+            value={value}
+            aria-label={label}
+            onMouseEnter={() => prefetchMode(value)}
+            onFocus={() => prefetchMode(value)}
+          >
             <Hint text={hint} side="bottom">
               <span className="tw:inline-flex tw:items-center tw:gap-1.5">
                 <Icon />
@@ -779,6 +818,10 @@ function OperationList({ type, view, hasJobs, focusJob }) {
                 <DateInput value={filters.to} onValueChange={setFilter('to')} minDate={filters.from} required />
               </div>
             </Hint>
+          </>
+        )}
+        {filters.mode !== 'param' && (
+          <>
             <Hint text="Shipment type">
               <div>
                 <SelectBox
@@ -820,24 +863,18 @@ function OperationList({ type, view, hasJobs, focusJob }) {
           </Hint>
         )}
 
-        {!['today', 'pending'].includes(filters.mode) && (
-          <>
-            <div className="phone-search tw:w-52 tw:max-w-full">
-              <Input
-                leftIcon={Search}
-                placeholder={
-                  filters.mode === 'param' ? 'Type at least 3 characters' : 'Party, job, number... (optional)'
-                }
-                value={filters.search}
-                onChange={(event) => setFilter('search')(event.target.value)}
-              />
-            </div>
-            <Button type="submit" variant="default" disabled={loading}>
-              {loading ? <LoaderCircle className="tw:animate-spin" /> : <Search />}
-              Search
-            </Button>
-          </>
-        )}
+        <div className="phone-search tw:w-52 tw:max-w-full">
+          <Input
+            leftIcon={Search}
+            placeholder={filters.mode === 'param' ? 'Type at least 3 characters' : 'Party, job, number... (optional)'}
+            value={filters.search}
+            onChange={(event) => setFilter('search')(event.target.value)}
+          />
+        </div>
+        <Button type="submit" variant="default" disabled={loading}>
+          {loading ? <LoaderCircle className="tw:animate-spin" /> : <Search />}
+          Search
+        </Button>
 
         <div className="phone-tools tw:ml-auto tw:flex tw:items-center tw:gap-1">
           <IconButton
@@ -898,6 +935,7 @@ function OperationList({ type, view, hasJobs, focusJob }) {
               const fresh = filtersFromView(null)
               setFilters(fresh)
               setQuickFilter('')
+              setChip('')
               load(fresh)
             }}
           />
@@ -937,11 +975,18 @@ function OperationList({ type, view, hasJobs, focusJob }) {
             />
           </div>
           <Badge variant="info">
-            {shownRows.length.toLocaleString('en-IN')} {shownRows.length === 1 ? 'shipment' : 'shipments'}
+            {loading && !loadedFilters
+              ? 'Loading…'
+              : `${shownRows.length.toLocaleString('en-IN')} ${shownRows.length === 1 ? 'shipment' : 'shipments'}`}
           </Badge>
           {result.truncated && (
             <Hint text="Only the first 5000 rows are shown. Pick a shorter date range.">
               <Badge variant="warning">5000+</Badge>
+            </Hint>
+          )}
+          {result.handedOver > 0 && (
+            <Hint text="These gatepasses are already handed over: see the Released tab (by BE date).">
+              <Badge variant="success">+{result.handedOver.toLocaleString('en-IN')} handed over</Badge>
             </Hint>
           )}
           {Object.entries(CHIPS).map(([key, { label, icon: Icon, hint }]) => (
@@ -1023,7 +1068,11 @@ function OperationList({ type, view, hasJobs, focusJob }) {
               onRowClick={openRow}
               onRowHover={(row) => prefetchJobSummary(recordType, row.id)}
               rowClassName={rowTone}
-              emptyText="No shipments for these filters"
+              emptyText={
+                filters.mode === 'param' && !loadedFilters
+                  ? `Type at least ${MIN_SEARCH_LENGTH} characters above and press Search`
+                  : 'No shipments for these filters'
+              }
               className="tw:whitespace-nowrap"
               containerClassName="tw:h-full"
             />

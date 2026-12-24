@@ -1,22 +1,44 @@
 import { AlarmClock, CircleCheck, FileWarning } from 'lucide-react'
-import { Hint, Skeleton } from '@/components/ui'
+import { Badge, Hint, Skeleton } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { prefetchPartySummary } from './operationApi'
 import { BILL_STATE_LABEL, rupees } from './insightFormat'
+import { stageOf } from './operationConfig'
 
 // List cells of the job checks: delay alert, missing documents, expense vs bill, the party link.
 
 const PILL =
   'tw:inline-flex tw:items-center tw:gap-1 tw:rounded tw:px-1.5 tw:text-[11px] tw:font-semibold tw:whitespace-nowrap'
 
-/** Red badge when the job breaks a delay rule; the tooltip says what it waits for. */
+/** Badge when the job breaks a delay rule; the tooltip says what it waits for. Handed over = only the expense is late. */
 export function DelayBadge({ delay }) {
   if (!delay) return null
+  const onlyExpense = delay.code === 'close'
   return (
     <Hint text={delay.text}>
-      <span className={cn(PILL, 'tw:bg-red-500/12 tw:text-red-700 tw:dark:text-red-400')}>
-        <AlarmClock className="tw:size-3" /> {delay.days}d late
+      <span
+        className={cn(
+          PILL,
+          onlyExpense
+            ? 'tw:bg-amber-500/12 tw:text-amber-700 tw:dark:text-amber-400'
+            : 'tw:bg-red-500/12 tw:text-red-700 tw:dark:text-red-400',
+        )}
+      >
+        <AlarmClock className="tw:size-3" /> {onlyExpense ? `Expense open ${delay.days}d` : `${delay.days}d late`}
       </span>
+    </Hint>
+  )
+}
+
+/** The Status column: where the job is now, the DSR's own text on hover. */
+export function StageBadge({ row }) {
+  const { label, tone } = stageOf(row)
+  const details = [row.status ? `DSR: ${row.status}` : 'No DSR status yet', row.isClosed && 'Expense filling closed']
+  return (
+    <Hint text={details.filter(Boolean).join(' · ')}>
+      <Badge variant={tone} className="tw:max-w-36">
+        <span className="tw:truncate">{label}</span>
+      </Badge>
     </Hint>
   )
 }

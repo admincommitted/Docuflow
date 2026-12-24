@@ -7,6 +7,9 @@ const text = (value) => {
   return trimmed === '' ? null : trimmed;
 };
 
+// 'NO.' in the column means: no LEO yet
+const leoDay = (value) => (/^\d{1,4}-/.test(text(value) ?? '') ? text(value) : null);
+
 const flag = (value) => value === true || value === 1 || value === '1';
 
 /** One row of the old list procedures -> the shape the React grid uses (no file paths, only which documents exist). */
@@ -28,7 +31,7 @@ export function toShipmentRow(row) {
     destination: text(row.Port_Of_Final_Destination),
     beNo: text(row.BE_Or_SE_No),
     beDate: text(row.BE_Or_SE_Date),
-    leoDate: text(row.Leo_date),
+    leoDate: leoDay(row.Leo_date),
     gatepassDate: text(row.Gatepass_Date),
     gatepassNo: text(row.gatepassNo),
     invoiceNo: text(row.Invoice_No),
@@ -47,6 +50,7 @@ export function toShipmentRow(row) {
     containerNo: text(row.containerNo),
     status: text(row.boeStatus),
     planningStatus: text(row.planingStatus),
+    dsrClosed: row.dsrStatus != null && !flag(row.dsrStatus),
     currentLocation: text(row.currentlocation),
     dsrUser: text(row.updated_by),
     fileByName: text(row.fileByName),

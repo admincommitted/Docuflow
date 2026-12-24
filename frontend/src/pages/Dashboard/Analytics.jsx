@@ -654,7 +654,7 @@ function PendingCard() {
     <ChartCard
       icon={Hourglass}
       title="Pending by age"
-      hint="Imports without IGM (filed since Oct 2025) and planning still pending (last 6 months), by days since the BE date"
+      hint="Imports without IGM (filed since Oct 2025) and without gatepass (last 6 months), by days since the BE date"
       tools={
         data && (
           <>

@@ -23,7 +23,7 @@ const viewsKey = (userId, type) => `docuflow-views-${userId || 'me'}-${type}`
 
 /**
  * columns: [{ key, header, hiddenByDefault }] that the user may move / hide (S.No, tick and Info stay first).
- * prefs = { order: [key], hidden: [key] }; a column the saved order does not know (new) goes to the end.
+ * prefs = { order: [key], hidden: [key] }; a column the saved order does not know (new) goes right after the column it follows by default.
  */
 export function useColumnPrefs(userId, type, columns) {
   const storageKey = columnsKey(userId, type)
@@ -40,7 +40,10 @@ export function useColumnPrefs(userId, type, columns) {
   const ordered = useMemo(() => {
     const known = new Map(columns.map((column) => [column.key, column]))
     const order = (prefs?.order || []).filter((key) => known.has(key))
-    for (const column of columns) if (!order.includes(column.key)) order.push(column.key)
+    columns.forEach((column, index) => {
+      if (!order.includes(column.key))
+        order.splice(index ? order.indexOf(columns[index - 1].key) + 1 : 0, 0, column.key)
+    })
     const hidden = new Set(prefs?.hidden ?? columns.filter((column) => column.hiddenByDefault).map((c) => c.key))
     // a column added after the prefs were saved keeps its own default
     if (prefs?.hidden)

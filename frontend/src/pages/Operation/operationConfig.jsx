@@ -12,7 +12,6 @@ import {
   Search,
   Ticket,
 } from 'lucide-react'
-import { Badge } from '@/components/ui'
 
 export const SHIPMENT_TYPE_OPTIONS = [
   { value: 'both', label: 'Air + Sea' },
@@ -64,8 +63,8 @@ const MODES = {
     value: 'gatepass',
     label: 'Gatepass',
     icon: Ticket,
-    hint: 'Gatepass issued between two dates',
-    listTitle: 'Job Register - By gatepass date',
+    hint: 'Gatepass issued, not handed over yet, by gatepass date',
+    listTitle: 'Gatepass issued, not handed over yet, by gatepass date',
   },
   param: {
     value: 'param',
@@ -78,15 +77,15 @@ const MODES = {
     value: 'pending',
     label: 'Release pending',
     icon: Eye,
-    hint: 'Filed in the last 6 months and not yet planned / released',
-    listTitle: 'Release Pending',
+    hint: 'Still in customs: no gatepass yet (last 6 months)',
+    listTitle: 'Release pending: no gatepass yet, last 6 months',
   },
   released: {
     value: 'released',
     label: 'Released',
     icon: EyeOff,
-    hint: 'Released or handed over, by BE date',
-    listTitle: 'Released / Handed over',
+    hint: 'Handed over (DSR status Out) or DSR closed, by BE date',
+    listTitle: 'Released: handed over, by BE date',
   },
   // the old Console (break bulk) pages; shown only with the import-console page
   console: {
@@ -98,12 +97,23 @@ const MODES = {
   },
 }
 
-const status = (row) =>
-  row.isClosed ? (
-    <Badge variant="secondary">Closed</Badge>
-  ) : row.status ? (
-    <Badge variant="outline">{row.status}</Badge>
-  ) : null
+/**
+ * Where the job is now, by the same rule as the Release pending / Gatepass / Released lists. Not only the DSR's own
+ * text: nobody updates it on exports, so it still says "Document Filled In Custom" after the gatepass. Not isClosed
+ * either: that is the expense filling (the green rows), not the shipment.
+ */
+export function stageOf(row) {
+  if (row.planningStatus === 'Out')
+    return { label: /delivered/i.test(row.status || '') ? 'Delivered' : 'Handed over', tone: 'success' }
+  if (row.dsrClosed) return { label: 'DSR closed', tone: 'success' }
+  if (row.gatepassDate || row.documents?.includes('gatepass')) return { label: 'Gatepass issued', tone: 'info' }
+  // still in customs: the DSR's text says more (query raised, duty awaited...) unless it is only the first step
+  // without its details: "IGM Generated - No: 32... - Time: ...", "Flight awaited (Up. By ...)"
+  const step = row.status?.replace(/\s*(-\s*(No|Time):|\(Up\. By).*$/is, '')
+  if (step && !/^document filled in custom/i.test(step)) return { label: step, tone: 'warning' }
+  if (row.leoDate) return { label: 'LEO given', tone: 'neutral' }
+  return { label: 'In customs', tone: 'warning' }
+}
 
 /** What differs between the two pages. */
 export const OPERATION_TYPES = {
@@ -147,7 +157,6 @@ export const OPERATION_TYPES = {
       { key: 'dutyValue', header: 'Duty Value', align: 'right' },
       { key: 'clientName', header: 'Party Name' },
       { key: 'docketNo', header: 'Docket No' },
-      { key: 'status', header: 'Status', cell: status },
       {
         key: 'currentLocation',
         header: 'Current Location',
@@ -169,7 +178,8 @@ export const OPERATION_TYPES = {
       { key: 'count5lbl', label: 'Today LEO', to: '/export-operation?view=today' },
     ],
     fileName: 'export-operation',
-    modes: [MODES.today, MODES.date, MODES.param],
+    // no Released tab: nobody marks an export "Out", its last step is the gatepass
+    modes: [MODES.today, MODES.date, MODES.gatepass, MODES.param, MODES.pending],
     hasBoeType: false,
     columns: [
       { key: 'jobId', header: 'Job No' },
@@ -186,7 +196,6 @@ export const OPERATION_TYPES = {
       { key: 'fobValue', header: 'FOB Value', align: 'right' },
       { key: 'scheme', header: 'Scheme' },
       { key: 'docketNo', header: 'Docket' },
-      { key: 'status', header: 'Status', cell: status },
       { key: 'currentLocation', header: 'Location' },
     ],
   },

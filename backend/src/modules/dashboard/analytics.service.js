@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../../config/database.js';
+import { portIs } from '../customs/operation/portMode.js';
+import { JOB_DSR, RELEASE_PENDING } from '../customs/operation/releaseStage.sql.js';
 import { istNow } from '../masters/common.js';
 import { RECEIPT_CHARGES } from '../approvals/approvals.sql.js';
 
@@ -359,24 +361,22 @@ export const getSummary = ({ from, to, client = '', party = '', port = '', force
   );
 
 // the old Yearly Volume page: SP YearlyVolumeReport (per year and month: count, packages, weight, values).
-// "Both" is read here: the SP leaves out jobs with no port yet, so its months did not add up to the per-day chart.
+// Read here: the SP's Air / Sea port lists miss some ports and count Jaipur airport twice (see portMode.js), and it leaves
+// out jobs with no port yet; those are only in "Both", which so adds up to the per-day chart.
 // Oldest month first: the phone's "last 12 months" takes the end of the list (the SP gives the newest year first).
 const number = (column) => sql`SUM(ISNULL(TRY_CAST(${column} AS decimal(18, 2)), 0))`;
 async function readYearly(type, via) {
-  const rows =
-    via === 'Both'
-      ? await execObjects(sql`
-          SELECT YEAR(d) AS Year, MONTH(d) AS Month_Num, COUNT(*) AS Qty, ${number(sql`PKG`)} AS PKG,
-            ${number(sql`WT`)} AS WT, ${number(sql`tot_ass_val`)} AS Assess_Val,
-            ${number(sql`Total_Duty`)} AS Total_Duty, ${number(sql`FOB_Value`)} AS FOB_Val
-          FROM (
-            SELECT TRY_CONVERT(date, BE_Or_SE_Date, 105) AS d, PKG, WT, tot_ass_val, Total_Duty, FOB_Value
-            FROM Email_Configuration
-            WHERE Record_Type = CAST(${type} AS varchar(10))
-          ) jobs
-          WHERE d IS NOT NULL
-          GROUP BY YEAR(d), MONTH(d)`)
-      : await execObjects(sql`EXEC YearlyVolumeReport @shipType = ${type}, @shipVia = ${via}`);
+  const rows = await execObjects(sql`
+    SELECT YEAR(d) AS Year, MONTH(d) AS Month_Num, COUNT(*) AS Qty, ${number(sql`PKG`)} AS PKG,
+      ${number(sql`WT`)} AS WT, ${number(sql`tot_ass_val`)} AS Assess_Val,
+      ${number(sql`Total_Duty`)} AS Total_Duty, ${number(sql`FOB_Value`)} AS FOB_Val
+    FROM (
+      SELECT TRY_CONVERT(date, BE_Or_SE_Date, 105) AS d, PKG, WT, tot_ass_val, Total_Duty, FOB_Value
+      FROM Email_Configuration
+      WHERE Record_Type = CAST(${type} AS varchar(10)) ${via === 'Both' ? sql`` : sql`AND ${portIs(via, sql`Port_Code`)}`}
+    ) jobs
+    WHERE d IS NOT NULL
+    GROUP BY YEAR(d), MONTH(d)`);
   rows.sort((a, b) => a.Year - b.Year || a.Month_Num - b.Month_Num);
   return {
     type,
@@ -397,7 +397,7 @@ async function readYearly(type, via) {
 export const getYearly = ({ type, via, force = false }) =>
   cached(`yearly|${type}|${via}`, () => readYearly(type, via), force);
 
-// the old Pending IGM / Pending Release charts, as counts by age. Release: the old SP as it is. IGM: the old SP
+// the old Pending IGM / Pending Release charts, as counts by age. Release: the Release pending list. IGM: the old SP
 // (get_IGM_Pending_Graph_With_Dtls) takes ~9 s for its detail joins, so its filter is read here without them.
 const AGE_BUCKETS = [
   { label: '0-2 days', max: 2 },
@@ -424,16 +424,16 @@ async function readPending() {
       WHERE Record_Type = 'Import' AND (IGM_No IS NULL OR IGM_No IN ('', '0')) AND (IGM_Date IS NULL OR IGM_Date = '')
         AND TRY_CONVERT(date, BE_Or_SE_Date, 105) >= '2025-10-01'
       GROUP BY DATEDIFF(DAY, TRY_CONVERT(date, BE_Or_SE_Date, 105), GETDATE())`),
-    execObjects(sql`EXEC get_Release_Pending_Graph_With_Dtls`),
+    execObjects(sql`
+      SELECT DATEDIFF(DAY, TRY_CONVERT(date, e.BE_Or_SE_Date, 105), GETDATE()) AS age
+      FROM Email_Configuration e WITH (NOLOCK)
+      ${JOB_DSR}
+      WHERE e.Record_Type = 'Import' AND ${RELEASE_PENDING}`),
   ]);
   const igmAges = igmRows.flatMap((row) => Array(Number(row.n) || 0).fill(Number(row.age) || 0));
-  // the SP lists a shipment once per status row; count each BE once
-  const release = new Map(
-    releaseRows.map((row) => [`${row.BE_Or_SE_No}|${row.BE_Or_SE_Date}`, Number(row.count) || 0]),
-  );
   return {
     igm: { total: igmAges.length, buckets: toBuckets(igmAges) },
-    release: { total: release.size, buckets: toBuckets([...release.values()]) },
+    release: { total: releaseRows.length, buckets: toBuckets(releaseRows.map((row) => Number(row.age) || 0)) },
   };
 }
 

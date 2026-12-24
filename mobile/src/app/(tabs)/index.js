@@ -36,7 +36,7 @@ const TILES = {
     { key: 'count3lbl', label: 'Shipping bill today', icon: ArrowUpFromLine, to: { type: 'export', view: 'today' } },
     { key: 'count4lbl', label: 'Yesterday SB', icon: CalendarClock, to: { type: 'export', view: 'yesterday' } },
     { key: 'count5lbl', label: 'LEO today', icon: FileCheck, to: { type: 'export', view: 'today' } },
-    { key: 'count19lbl', label: 'Handover pending', icon: Truck, to: { type: 'export', view: 'pending' }, warn: true },
+    { key: 'count19lbl', label: 'Release pending', icon: Truck, to: { type: 'export', view: 'pending' }, warn: true },
   ],
 }
 

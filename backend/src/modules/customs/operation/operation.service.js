@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import mssql from 'mssql';
 import { and, eq, sql } from 'drizzle-orm';
-import { db, pool } from '../../../config/database.js';
+import { db } from '../../../config/database.js';
 import { emailConfiguration } from '../../../db/schema/index.js';
 import { BadRequestError, NotFoundError } from '../../../core/http/index.js';
 import { dmyDayList } from '../../../core/sql/dmyDays.js';
 import { RECORD_TYPES, ROW_DOCUMENTS } from './operation.constants.js';
 import { toShipmentRow } from './operation.mapper.js';
+import { portIs } from './portMode.js';
+import { HAS_GATEPASS, IS_OUT, JOB_DSR, RELEASE_PENDING } from './releaseStage.sql.js';
 import { physicalPathOf } from './operation.files.js';
 import {
   UPLOAD_DOC_TYPES,
@@ -22,6 +23,7 @@ import { firstDocIdFor, refreshDocsIndex, uploadedDocCounts } from './operation.
 const MAX_ROWS = 5000;
 const LONG_RANGE_DAYS = 31;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DATE_MODES = ['date', 'released', 'gatepass'];
 
 const execObjects = (query) => db.execute(query, 'objects');
 
@@ -72,121 +74,91 @@ export const SHIPMENT_COLUMNS = [
   'containerNo',
 ];
 
-const SEARCH_COLUMNS = [
-  'Job_Id',
-  'BE_Or_SE_No',
-  'MAWB_NO',
-  'HAWB_No',
-  'Docket_No',
-  'ImporterExporter_Name',
-  'clientName',
-];
+// Search tab field -> its column; with no field, and in the other tabs' search box, all of them
+const SEARCH_COLUMNS = {
+  job: 'Job_Id',
+  besb: 'BE_Or_SE_No',
+  master: 'MAWB_NO',
+  house: 'HAWB_No',
+  docket: 'Docket_No',
+  impExp: 'ImporterExporter_Name',
+  agent: 'clientName',
+};
 
 const varchar = (value, length) => sql`CAST(${value} AS varchar(${sql.raw(String(length))}))`;
 
-const searchFilter = (search, length) =>
-  sql` AND (${sql.join(
-    SEARCH_COLUMNS.map((column) => sql`e.${sql.raw(column)} LIKE '%' + ${varchar(search, length)} + '%'`),
+/** the text as typed: % _ [ are characters to find, not wildcards */
+const searchFilter = (search, field) => {
+  const pattern = varchar(`%${search.replace(/[[%_]/g, '[$&]')}%`, 400);
+  const columns = field ? [SEARCH_COLUMNS[field]] : Object.values(SEARCH_COLUMNS);
+  return sql`(${sql.join(
+    columns.map((column) => sql`e.${sql.raw(column)} LIKE ${pattern}`),
     sql` OR `,
   )})`;
-
-const portFilter = (shipmentType, length, strict) =>
-  sql`${strict ? sql` AND e.Port_Code IS NOT NULL AND e.Port_Code <> ''` : sql``}
-    AND e.Port_Code IN (SELECT Port_Code FROM fun_GetPortCodes(${varchar(shipmentType, length)}))`;
-
-const boeTypeFilter = (boeType, length) => sql` AND LTRIM(RTRIM(e.BE_Or_SE_Type)) = ${varchar(boeType, length)}`;
+};
 
 export const LOCATION_APPLY = sql`
   OUTER APPLY (SELECT TOP 1 currentlocation FROM UlipLdbTrackLog ultl WITH (NOLOCK)
     WHERE ultl.be_or_se_no = e.be_or_se_no AND ultl.be_or_se_date = e.be_or_se_date ORDER BY ultl.id DESC) ultl`;
 
 /**
- * The rows of the old date-list procedures, written by hand. They compare CONVERT(date, BE_Or_SE_Date, 105), a convert
- * on each of ~600k rows, and join ExpenseDetails only to GROUP BY ~50 columns back out of it; here the date is matched
- * as text and the dsrForm / tracking joins are their own. `released` keeps the ExpenseDetails join:
- * ViewReleaseOrHandoverAtOperation has no GROUP BY, so it lists a job once per expense line.
+ * The rows of every list, one row per job. By hand, not the old procedures: they convert a date on each of ~600k rows,
+ * join ExpenseDetails only to group it away again (the Export search counted a job once per expense line), and each one
+ * gives other columns. `match`: what puts a job in the list.
  */
-function shipmentListQuery({ dateMatch, recordType, top, omit = [], released = false, filters = [], count = false }) {
-  const from = sql`
-    FROM Email_Configuration e WITH (NOLOCK)
-    ${released ? sql`LEFT JOIN ExpenseDetails ex WITH (NOLOCK) ON e.BE_or_SE_No = ex.BE_or_SE_No AND e.BE_Or_SE_Date = ex.BE_Or_SE_Date` : sql``}
-    LEFT JOIN dsrForm df WITH (NOLOCK) ON df.boeno = e.BE_or_SE_No AND CAST(df.boeFilled AS DATE) = CONVERT(DATE, e.BE_Or_SE_Date, 105)`;
-  const where = sql`WHERE ${dateMatch} AND e.Record_Type = ${varchar(recordType, 100)}${sql.join(filters, sql``)}`;
-  // the tracking OUTER APPLY gives at most one row, so it never changes the count
-  if (count) return sql`SELECT COUNT(*) AS total ${from} ${where}`;
-  const columns = SHIPMENT_COLUMNS.filter((column) => !omit.includes(column)).map((column) => `e.${column}`);
-  const withLocation = !omit.includes('currentlocation');
-  // that procedure is not dynamic SQL, so its '''' is a quote character and not an empty text
-  const blankUser = released ? "''''" : "''";
+function shipmentListQuery({ recordType, match, top, count = false }) {
+  const where = sql`WHERE e.Record_Type = ${varchar(recordType, 100)} AND ${sql.join(match, sql` AND `)}`;
+  if (count) return sql`SELECT COUNT(*) AS total FROM Email_Configuration e WITH (NOLOCK) ${JOB_DSR} ${where}`;
   return sql`
-    SELECT ${top ? sql.raw(`TOP (${top})`) : sql``} ${sql.raw(columns.join(', '))},
-      df.planingStatus, df.boeStatus, df.id AS dsrFormId, ${withLocation ? sql`ultl.currentlocation,` : sql``}
-      CASE WHEN df.updated_by IS NULL OR df.updated_by = ${sql.raw(blankUser)} THEN df.created_by ELSE df.updated_by END
-        AS updated_by
-    ${from}
-    ${withLocation ? LOCATION_APPLY : sql``}
+    SELECT ${top ? sql.raw(`TOP (${top})`) : sql``} ${sql.raw(SHIPMENT_COLUMNS.map((column) => `e.${column}`).join(', '))},
+      df.planingStatus, df.boeStatus, df.status AS dsrStatus, df.id AS dsrFormId, ultl.currentlocation,
+      CASE WHEN df.updated_by IS NULL OR df.updated_by = '' THEN df.created_by ELSE df.updated_by END AS updated_by
+    FROM Email_Configuration e WITH (NOLOCK)
+    ${JOB_DSR}
+    ${LOCATION_APPLY}
     ${where}
     ORDER BY e.Email_Configuration_Id DESC`;
 }
 
-/** AllBEO / AllLEO: today's shipments (India date), at most 1000, with each procedure's own columns. */
-const todayQuery = (recordTypeKey, recordType) =>
-  shipmentListQuery({
-    dateMatch: sql`e.BE_Or_SE_Date = CONVERT(varchar(10), CAST(DATEADD(MINUTE, 330, GETUTCDATE()) AS DATE), 105)`,
-    recordType,
-    top: 1000,
-    omit: recordTypeKey === 'import' ? ['Invoice_No'] : ['BE_Or_SE_Type', 'currentlocation'],
-  });
-
-/**
- * Shipping_BY_Date. A range over a month asks for the first MAX_ROWS + 1 rows (+ a count when capped): the newest rows
- * are read first and a 93-day Export list (~15k rows) reads 33k pages, not 165k. A shorter range has fewer rows than
- * that, and there the row limit makes SQL Server read the whole table backwards, so it gets no limit.
- */
-const dateRangeQuery = (recordType, query, days, { top, count = false } = {}) =>
-  shipmentListQuery({
-    dateMatch: sql`e.BE_Or_SE_Date IN (${days})`,
-    recordType,
-    top,
-    count,
-    filters: [
-      query.shipmentType !== 'both' && portFilter(query.shipmentType, 100, true),
-      query.boeType != null && boeTypeFilter(query.boeType, 100),
-      query.search != null && searchFilter(query.search, 100),
-    ].filter(Boolean),
-  });
-
-/** ViewReleaseOrHandoverAtOperation, first MAX_ROWS + 1 rows: the planned (released) jobs. */
-const releasedQuery = (recordType, query, days) =>
-  shipmentListQuery({
-    dateMatch: sql`e.BE_Or_SE_Date IN (${days})`,
-    recordType,
-    top: MAX_ROWS + 1,
-    released: true,
-    filters: [
-      sql` AND df.planingStatus IS NOT NULL`,
-      query.shipmentType !== 'both' && portFilter(query.shipmentType, 50, false),
-      query.boeType != null && boeTypeFilter(query.boeType, 200),
-      query.search != null && searchFilter(query.search, 200),
-    ].filter(Boolean),
-  });
-
-/** BEObyPara / LEObyPara, first page of MAX_ROWS + 1 rows (the procedure pages when both are given) + its count. */
-async function paramSearch(procedure, query) {
-  const { recordsets } = await pool
-    .request()
-    .input('para', mssql.NVarChar(500), query.search)
-    .input('paraType', mssql.NVarChar(500), query.paramField ?? null)
-    .input('PageNo', mssql.Int, 1)
-    .input('PageSize', mssql.Int, MAX_ROWS + 1)
-    .execute(procedure);
-  const rows = recordsets[0] ?? [];
-  return { rows, total: Number(recordsets[1]?.[0]?.TotalCount ?? rows.length) };
+/** Which jobs a tab lists, before the Air / Sea, BOE type and search filters. */
+function matchOfMode(recordTypeKey, query) {
+  const days = query.from && query.to ? dmyDayList(query.from, query.to) : null;
+  switch (query.mode) {
+    case 'date':
+      return [sql`e.BE_Or_SE_Date IN (${days})`];
+    case 'gatepass':
+      return [sql`e.eGatepass_Date IN (${days})`, sql`NOT ${IS_OUT}`];
+    case 'pending':
+      return [RELEASE_PENDING];
+    case 'released':
+      return [
+        sql`e.BE_Or_SE_Date IN (${days})`,
+        recordTypeKey === 'import' ? IS_OUT : sql`(${HAS_GATEPASS} OR ${IS_OUT})`,
+      ];
+    case 'param':
+      return [searchFilter(query.search, query.paramField)];
+    default:
+      return [sql`e.BE_Or_SE_Date = CONVERT(varchar(10), DATEADD(MINUTE, 330, GETUTCDATE()), 105)`];
+  }
 }
+
+/** The filters next to the tabs: they work the same in every tab. */
+const commonFilters = (query) =>
+  [
+    query.shipmentType && query.shipmentType !== 'both' && portIs(query.shipmentType),
+    query.boeType && sql`LTRIM(RTRIM(e.BE_Or_SE_Type)) = ${varchar(query.boeType, 100)}`,
+    query.search && query.mode !== 'param' && searchFilter(query.search),
+  ].filter(Boolean);
+
+// Up to a month of days has fewer rows than MAX_ROWS, and there a row limit makes SQL Server read the whole table
+// backwards, so only the longer lists get one (+ a count when they are capped).
+const needsLimit = (query) =>
+  query.mode === 'param' ||
+  (DATE_MODES.includes(query.mode) && Date.parse(query.to) - Date.parse(query.from) > LONG_RANGE_DAYS * DAY_MS);
 
 // the first BE / SB day a list can hold, so the documents index covers it (null: only the new documents)
 const firstListDay = (query) =>
-  ['date', 'released', 'gatepass'].includes(query.mode)
+  DATE_MODES.includes(query.mode)
     ? query.from
     : query.mode === 'today'
       ? new Date(indiaToday()).toISOString().slice(0, 10)
@@ -213,47 +185,31 @@ async function addInsights(recordTypeKey, shipments, docsReady) {
   }
 }
 
-/** The list for one record type: the same rows as the old stored procedures (old pages) give. */
+/** The list of one tab. Every tab has the same columns and filters, one row per job. */
 export async function listShipments(recordTypeKey, query) {
-  const { recordType, paramProcedure } = RECORD_TYPES[recordTypeKey];
+  const { recordType } = RECORD_TYPES[recordTypeKey];
   const docsReady = needsUploadedDocs(recordTypeKey) ? refreshDocsIndex(firstListDay(query)) : null;
   // the list may fail before the index answers; its own error is the one the user sees
   docsReady?.catch(() => {});
-  let rows;
-  let total;
 
-  if (query.mode === 'today') {
-    rows = await execObjects(todayQuery(recordTypeKey, recordType));
-  } else if (query.mode === 'pending' || query.mode === 'released') {
-    if (recordTypeKey !== 'import') throw new BadRequestError('Release lists are only for Import');
-    if (query.mode === 'pending') {
-      rows = await execObjects(sql`EXEC ViewReleasePendingAtOperation`);
-    } else {
-      const days = dmyDayList(query.from, query.to);
-      rows = days ? await execObjects(releasedQuery(recordType, query, days)) : [];
-    }
-  } else if (query.mode === 'param') {
-    ({ rows, total } = await paramSearch(paramProcedure, query));
-  } else if (query.mode === 'gatepass') {
-    if (recordTypeKey !== 'import') throw new BadRequestError('Gatepass date search is only for Import');
-    // named parameters: the old app passed them by position and put the Export search text into @boeSbType
-    rows = await execObjects(sql`EXEC BEO_BY_GATEPASS_DATE
-      @from = ${query.from}, @to = ${query.to}, @record_type = ${recordType},
-      @shipment_type = ${query.shipmentType}, @boeSbType = ${query.boeType}, @searchPara = ${query.search}`);
-  } else {
-    const days = dmyDayList(query.from, query.to);
-    const top = Date.parse(query.to) - Date.parse(query.from) > LONG_RANGE_DAYS * DAY_MS ? MAX_ROWS + 1 : undefined;
-    rows = days ? await execObjects(dateRangeQuery(recordType, query, days, { top })) : [];
-    // a capped list gets its full count from a second, narrow query (no tracking lookups, no wide columns)
-    if (top && rows.length > MAX_ROWS) {
-      [{ total }] = await execObjects(dateRangeQuery(recordType, query, days, { count: true }));
-    }
-  }
-
-  total ??= rows.length;
+  const filters = commonFilters(query);
+  const match = [...matchOfMode(recordTypeKey, query), ...filters];
+  const top = needsLimit(query) ? MAX_ROWS + 1 : undefined;
+  const countOf = async (parts) => {
+    const [{ total }] = await execObjects(shipmentListQuery({ recordType, match: parts, count: true }));
+    return total;
+  };
+  const [rows, handedOver] = await Promise.all([
+    execObjects(shipmentListQuery({ recordType, match, top })),
+    // the Gatepass tab says how many gatepasses of these dates it leaves out, because they are in Released
+    query.mode === 'gatepass'
+      ? countOf([sql`e.eGatepass_Date IN (${dmyDayList(query.from, query.to)})`, IS_OUT, ...filters])
+      : undefined,
+  ]);
+  const total = top && rows.length > MAX_ROWS ? await countOf(match) : rows.length;
   const shipments = rows.slice(0, MAX_ROWS).map(toShipmentRow);
   await addInsights(recordTypeKey, shipments, docsReady);
-  return { shipments, total, truncated: total > MAX_ROWS };
+  return { shipments, total, truncated: total > MAX_ROWS, handedOver };
 }
 
 async function shipmentById(recordTypeKey, id) {

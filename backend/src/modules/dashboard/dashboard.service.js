@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { HAS_LEO, JOB_DSR, RELEASE_PENDING } from '../customs/operation/releaseStage.sql.js';
 import { db } from '../../config/database.js';
 import { warmAnalytics } from './analytics.service.js';
 
@@ -17,6 +18,8 @@ const FRESH_MS = 3 * 60 * 1000;
 //   made before the BE keeps its own row, so it counts only while its job is not filed.
 // - Today's Gatepass is an import card but counted export gatepasses too.
 // - Console TP is import work only.
+// - Release Pending: no gatepass yet, for both types (releaseStage.sql.js); the old export count was every export.
+// - Today Leo: LEO dated today (it counted today's bills with any text in Leo_date, also 'NO.').
 export const countsSql = (now = sql`GETDATE()`) => sql`
   DECLARE @SixMonthsAgo DATETIME = DATEADD(MONTH, -6, CAST(${now} AS DATETIME));
   DECLARE @Today DATE = CAST(${now} AS DATE);
@@ -42,7 +45,7 @@ export const countsSql = (now = sql`GETDATE()`) => sql`
     FROM #openDsr d
     JOIN Email_Configuration e WITH (NOLOCK) ON e.BE_Or_SE_No = d.boeNo AND e.BE_Or_SE_Date = d.beDate
     WHERE e.Record_Type = 'Import'
-      OR (e.Record_Type = 'Export' AND ISNULL(LTRIM(RTRIM(e.Leo_date)), '') = ''
+      OR (e.Record_Type = 'Export' AND NOT ${HAS_LEO}
         AND ISNULL(LTRIM(RTRIM(e.eGatepass_Date)), '') = '');
   SELECT @DsrOpen += COUNT(DISTINCT d.Job_Id)
     FROM #openDsr d
@@ -58,15 +61,11 @@ export const countsSql = (now = sql`GETDATE()`) => sql`
     SELECT * FROM Email_Configuration WITH (NOLOCK) WHERE BE_Or_SE_Date = @YesterdayText
   ),
   PendingOutCounts AS (
-    SELECT ec.Record_Type AS recordType, COUNT(*) AS count
-    FROM Email_Configuration ec WITH (NOLOCK)
-    JOIN dsrForm df WITH (NOLOCK)
-      ON ec.be_or_se_no = df.boeNo AND ec.BE_Or_SE_Date = CONVERT(varchar(10), CAST(df.boeFilled AS date), 105)
-    WHERE ec.Record_Type IN ('Import', 'Export')
-      AND TRY_CAST(df.created AS DATETIME) >= @SixMonthsAgo
-      AND (df.planingStatus IS NULL OR LTRIM(RTRIM(df.planingStatus)) = 'Pending')
-      AND df.status = 1
-    GROUP BY ec.Record_Type
+    SELECT e.Record_Type AS recordType, COUNT(*) AS count
+    FROM Email_Configuration e WITH (NOLOCK)
+    ${JOB_DSR}
+    WHERE e.Record_Type IN ('Import', 'Export') AND ${RELEASE_PENDING}
+    GROUP BY e.Record_Type
   ),
   TodayExpenses AS (
     SELECT e.BE_Or_SE_No, e.isExpenseVerify, e.isBulkBillFilter, e.isApprove,
@@ -82,8 +81,8 @@ export const countsSql = (now = sql`GETDATE()`) => sql`
       FROM EmailConfigToday WHERE Record_Type = 'Export'
     UNION ALL SELECT COUNT(BE_Or_SE_No), 'Yestd. SB', 'count4lbl', 4
       FROM EmailConfigYesterday WHERE Record_Type = 'Export'
-    UNION ALL SELECT COUNT(Leo_Date), 'Today Leo', 'count5lbl', 5
-      FROM EmailConfigToday WHERE Leo_date IS NOT NULL AND LTRIM(RTRIM(Leo_date)) <> ''
+    UNION ALL SELECT COUNT(*), 'Today Leo', 'count5lbl', 5
+      FROM Email_Configuration WITH (NOLOCK) WHERE Leo_date = @TodayText AND Record_Type = 'Export'
     UNION ALL SELECT COUNT(*), 'Today''s Gatepass', 'count6lbl', 6
       FROM Email_Configuration WITH (NOLOCK) WHERE eGatepass_Date = @TodayText AND Record_Type = 'Import'
     UNION ALL SELECT COUNT(*), 'Today Exp. Booked', 'count8lbl', 8
@@ -117,7 +116,7 @@ export const countsSql = (now = sql`GETDATE()`) => sql`
     UNION ALL SELECT ISNULL((SELECT count FROM PendingOutCounts WHERE recordType = 'Import'), 0),
       'Release Pending - Import', 'count18lbl', 18
     UNION ALL SELECT ISNULL((SELECT count FROM PendingOutCounts WHERE recordType = 'Export'), 0),
-      'Handover Pending - Export', 'count19lbl', 19
+      'Release Pending - Export', 'count19lbl', 19
   ) AS allCounts
   ORDER BY rowOrder
   OPTION (RECOMPILE)`;

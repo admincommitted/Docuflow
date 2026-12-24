@@ -34,6 +34,8 @@ export const dmyText = (day) =>
 export const isoDay = (day) => new Date(day).toISOString().slice(0, 10);
 export const addDays = (day, days) => day + days * DAY_MS;
 
+const isHandedOver = (job) => job.planningStatus === 'Out' || job.dsrClosed === true;
+
 /**
  * When a job counts as delayed. `since` is the job field the wait is counted from; a job matches the first rule whose
  * wait has gone on for more than `afterDays`. Import: gatepass comes on average 3.6 days after the BE (Sep-Dec 2026),
@@ -48,13 +50,22 @@ export const DELAY_RULES = Object.freeze({
       afterDays: 4,
       since: 'beDate',
       text: (days, since) => `Waiting for gatepass for ${days} days (BE filed ${since})`,
-      waiting: (job) => !job.isClosed && dayOf(job.gatepassDate) == null,
+      waiting: (job) => !job.isClosed && !isHandedOver(job) && dayOf(job.gatepassDate) == null,
+    },
+    {
+      code: 'handover',
+      afterDays: 7,
+      since: 'gatepassDate',
+      text: (days, since) => `Gatepass on ${since}, not handed over for ${days} days`,
+      // undefined: the caller did not read the DSR, so it is not known
+      waiting: (job) =>
+        !job.isClosed && job.planningStatus !== undefined && !isHandedOver(job) && dayOf(job.gatepassDate) != null,
     },
     {
       code: 'close',
       afterDays: 7,
       since: 'gatepassDate',
-      text: (days, since) => `Gatepass on ${since}, job not closed for ${days} days`,
+      text: (days, since) => `Gatepass on ${since}, expense filling not closed for ${days} days`,
       waiting: (job) => !job.isClosed && dayOf(job.gatepassDate) != null,
     },
   ],
@@ -64,7 +75,7 @@ export const DELAY_RULES = Object.freeze({
       afterDays: 2,
       since: 'beDate',
       text: (days, since) => `Waiting for LEO for ${days} days (SB filed ${since})`,
-      waiting: (job) => dayOf(job.leoDate) == null,
+      waiting: (job) => dayOf(job.leoDate) == null && dayOf(job.gatepassDate) == null,
     },
     {
       code: 'gatepass',

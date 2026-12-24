@@ -7,6 +7,8 @@ export async function fetchShipments(recordType, params, signal) {
   return data.data
 }
 
+export const prefetchShipments = (recordType, params) => prefetchApi(`/operations/${recordType}`, params)
+
 export async function fetchDocument(recordType, id, kind) {
   const { data } = await axiosInstance.get(`/operations/${recordType}/${id}/documents/${kind}`, {
     responseType: 'blob',

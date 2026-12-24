@@ -22,7 +22,6 @@ let newRowsAt = 0;
 let stale = false;
 let building = null;
 let refreshing = null;
-let portModes = new Map();
 
 const upper = (value) => {
   const text = value == null ? '' : String(value).trim();
@@ -67,24 +66,11 @@ function toJob(row) {
   };
 }
 
-async function loadPortModes() {
-  const rows = await execObjects(sql`
-    SELECT 'Air' AS mode, Port_Code AS portCode FROM fun_GetPortCodes(CAST('Air' AS varchar(10)))
-    UNION ALL SELECT 'Sea', Port_Code FROM fun_GetPortCodes(CAST('Sea' AS varchar(10)))`);
-  portModes = new Map(rows.map((row) => [upper(row.portCode), row.mode]));
-}
-
-/** 'Air' | 'Sea' | null by the port code (the old fun_GetPortCodes lists) */
-export const modeOfPort = (portCode) => portModes.get(upper(portCode)) ?? null;
-
 function build() {
   building ??= (async () => {
     try {
-      const [rows] = await Promise.all([
-        execObjects(sql`SELECT TOP (${INDEX_SIZE}) ${JOB_COLUMNS} FROM Email_Configuration e
-          ORDER BY e.Email_Configuration_Id DESC`),
-        portModes.size ? null : loadPortModes(),
-      ]);
+      const rows = await execObjects(sql`SELECT TOP (${INDEX_SIZE}) ${JOB_COLUMNS} FROM Email_Configuration e
+        ORDER BY e.Email_Configuration_Id DESC`);
       jobs = rows.map(toJob).filter((job) => job.recordType);
       maxId = jobs[0]?.id ?? 0;
       builtAt = newRowsAt = Date.now();
