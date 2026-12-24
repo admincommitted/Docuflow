@@ -166,24 +166,25 @@ function NoActionInfo({ text }) {
 const CLEARANCE_TYPES = ['Custom Clearence', 'Freight', 'Both']
 const money = (value) => `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 
-function Fact({ label, value, wide }) {
+/** As wide as its text, never cut: a card that does not fit goes to the next line. */
+function Fact({ label, value }) {
   return (
-    <div className={cn('tw:min-w-0 tw:rounded-md tw:border tw:border-border tw:px-2 tw:py-1', wide && 'tw:col-span-2')}>
-      <p className="tw:truncate tw:text-[10px] tw:font-medium tw:text-muted-foreground tw:uppercase">{label}</p>
-      <p className="tw:truncate tw:text-[12px] tw:font-semibold" title={value || undefined}>
-        {value || '—'}
+    <div className="tw:max-w-full tw:grow tw:rounded-md tw:border tw:border-border tw:px-2 tw:py-1">
+      <p className="tw:text-[10px] tw:font-medium tw:whitespace-nowrap tw:text-muted-foreground tw:uppercase">
+        {label}
       </p>
+      <p className="tw:text-[12px] tw:font-semibold tw:wrap-anywhere">{value || '—'}</p>
     </div>
   )
 }
 
-/** Closed by default: the header shows the main facts, the rest opens on a click. */
+/** Open by default; closed, the header still shows the main facts. */
 function ShipmentFacts({ shipment, recordType, numberLabel }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(true)
   const isConsole = recordType === 'console'
   const facts = isConsole
     ? [
-        ['Party', shipment.partyName, true],
+        ['Party', shipment.partyName],
         ['Shipment No', shipment.beNo],
         ['Shipment Date', shipment.beDate],
         ['Docket No', shipment.docketNo],
@@ -197,7 +198,7 @@ function ShipmentFacts({ shipment, recordType, numberLabel }) {
         ['Chargeable WT', shipment.chargableWT],
       ]
     : [
-        ['Importer / Exporter', shipment.partyName, true],
+        ['Importer / Exporter', shipment.partyName],
         [`${numberLabel} No`, shipment.beNo],
         [`${numberLabel} Date`, shipment.beDate],
         ['Job Id', shipment.jobId],
@@ -250,9 +251,9 @@ function ShipmentFacts({ shipment, recordType, numberLabel }) {
       </button>
       {open && (
         <div className="tw:flex tw:flex-col tw:gap-1.5 tw:border-t tw:border-primary/40 tw:p-2">
-          <div className="tw:grid tw:grid-cols-2 tw:gap-1.5 tw:sm:grid-cols-3 tw:md:grid-cols-6 tw:xl:grid-cols-12">
-            {facts.map(([label, value, wide]) => (
-              <Fact key={label} label={label} value={value} wide={wide} />
+          <div className="tw:flex tw:flex-wrap tw:gap-1.5">
+            {facts.map(([label, value]) => (
+              <Fact key={label} label={label} value={value} />
             ))}
           </div>
           <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">
@@ -263,7 +264,7 @@ function ShipmentFacts({ shipment, recordType, numberLabel }) {
             {shipment.additionalInfo.map((info) => (
               <span
                 key={info}
-                className="tw:rounded tw:bg-amber-500/10 tw:px-1.5 tw:py-0.5 tw:text-[11px] tw:text-amber-800 tw:dark:text-amber-300"
+                className="tw:rounded tw:bg-amber-500/10 tw:px-2 tw:py-0.5 tw:text-[14px] tw:font-bold tw:text-amber-800 tw:dark:text-amber-300"
               >
                 {info}
               </span>
