@@ -38,7 +38,7 @@ export const CARD_GROUPS = [
       {
         key: 'count6lbl',
         icon: Ticket,
-        hint: 'All import gatepasses issued today (the list shows those not handed over yet)',
+        hint: 'All import gatepasses issued today (the list shows those not released yet)',
         links: [importLink('gatepass')],
       },
       {

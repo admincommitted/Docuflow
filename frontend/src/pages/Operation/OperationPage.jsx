@@ -985,8 +985,8 @@ function OperationList({ type, view, hasJobs, focusJob }) {
             </Hint>
           )}
           {result.handedOver > 0 && (
-            <Hint text="These gatepasses are already handed over: see the Released tab (by BE date).">
-              <Badge variant="success">+{result.handedOver.toLocaleString('en-IN')} handed over</Badge>
+            <Hint text="These gatepasses are already released: see the Released tab (by BE date).">
+              <Badge variant="success">+{result.handedOver.toLocaleString('en-IN')} released</Badge>
             </Hint>
           )}
           {Object.entries(CHIPS).map(([key, { label, icon: Icon, hint }]) => (

@@ -63,8 +63,8 @@ const MODES = {
     value: 'gatepass',
     label: 'Gatepass',
     icon: Ticket,
-    hint: 'Gatepass issued, not handed over yet, by gatepass date',
-    listTitle: 'Gatepass issued, not handed over yet, by gatepass date',
+    hint: 'Gatepass issued, not released yet, by gatepass date',
+    listTitle: 'Gatepass issued, not released yet, by gatepass date',
   },
   param: {
     value: 'param',
@@ -84,8 +84,8 @@ const MODES = {
     value: 'released',
     label: 'Released',
     icon: EyeOff,
-    hint: 'Handed over (DSR status Out) or DSR closed, by BE date',
-    listTitle: 'Released: handed over, by BE date',
+    hint: 'Released (DSR status Out) or DSR closed, by BE date',
+    listTitle: 'Released, by BE date',
   },
   // the old Console (break bulk) pages; shown only with the import-console page
   console: {
@@ -104,7 +104,7 @@ const MODES = {
  */
 export function stageOf(row) {
   if (row.planningStatus === 'Out')
-    return { label: /delivered/i.test(row.status || '') ? 'Delivered' : 'Handed over', tone: 'success' }
+    return { label: /delivered/i.test(row.status || '') ? 'Delivered' : 'Released', tone: 'success' }
   if (row.dsrClosed) return { label: 'DSR closed', tone: 'success' }
   if (row.gatepassDate || row.documents?.includes('gatepass')) return { label: 'Gatepass issued', tone: 'info' }
   // still in customs: the DSR's text says more (query raised, duty awaited...) unless it is only the first step
